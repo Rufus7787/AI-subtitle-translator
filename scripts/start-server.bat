@@ -31,7 +31,7 @@ if exist "%~dp0config.bat" call "%~dp0config.bat"
   -c %CTX% ^
   -np 1 ^
   --jinja ^
-  --reasoning-budget 0 ^
+  --reasoning-budget -1 ^
   --cache-type-k q8_0 --cache-type-v q8_0 ^
   --temp %TEMP% --top-p %TOP_P% --top-k %TOP_K% --min-p %MIN_P%
 
@@ -39,8 +39,8 @@ REM Uitleg van de vlaggen:
 REM   -ngl 99               alle lagen op de GPU
 REM   -np 1                 een verzoek tegelijk, met de volle context
 REM   --jinja               gebruik de chat-template van het model
-REM   --reasoning-budget 0  thinking uit: sneller, en voor vertalen
-REM                         meestal niet nodig (later testen!)
+REM   --reasoning-budget -1 thinking toegestaan; de scripts zetten het
+REM                         per verzoek aan (polijst.py --denk) of uit
 REM   --cache-type-k/v q8_0 KV-cache halveren zodat meer context
 REM                         in je 16GB VRAM past
 

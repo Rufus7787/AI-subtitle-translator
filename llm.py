@@ -13,11 +13,15 @@ def set_server(url):
     SERVER = url
 
 
-def chat(messages, temperature=0.4, schema=None, timeout=900):
+def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
     """Stuur een chat naar llama-server en geef de tekst van het antwoord terug.
 
     Met `schema` (een JSON-schema) dwingt llama-server af dat het antwoord
     precies die JSON-vorm heeft.
+
+    `think=True` zet Qwens "thinking" aan voor dit verzoek. Het schema wordt
+    dan niet afgedwongen (dat botst met het denkblok); gebruik extract_json()
+    om de JSON uit het antwoord te halen.
     """
     body = {
         "messages": messages,
@@ -26,7 +30,8 @@ def chat(messages, temperature=0.4, schema=None, timeout=900):
         "top_k": 40,
         "min_p": 0.05,
     }
-    if schema:
+    body["chat_template_kwargs"] = {"enable_thinking": bool(think)}
+    if schema and not think:
         body["response_format"] = {
             "type": "json_schema",
             "json_schema": {"name": "antwoord", "schema": schema},
@@ -39,6 +44,17 @@ def chat(messages, temperature=0.4, schema=None, timeout=900):
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.load(resp)
     return data["choices"][0]["message"]["content"]
+
+
+def extract_json(text):
+    """Haal het JSON-object uit een antwoord (ook als er tekst omheen staat)."""
+    text = text.strip()
+    if "</think>" in text:  # voor het geval de server het denkblok niet apart zet
+        text = text.split("</think>", 1)[1]
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end == -1:
+        raise ValueError("geen JSON in het antwoord")
+    return text[start:end + 1]
 
 
 # Schema dat zowel vertaal.py als polijst.py gebruikt: lijst van {id, nl}

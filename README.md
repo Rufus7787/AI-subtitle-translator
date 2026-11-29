@@ -81,8 +81,11 @@ python polijst.py films\chungking.aligned.nl.json --bible films\chungking.bible.
 Controleronde: het model legt Nederlands naast Chinees en Engels en verbetert
 betekenis, taal, namen en lengte. De ruwe vertaling blijft bewaard (`nl_ruw`).
 
+Met `--denk` denkt het model eerst na voordat het corrigeert (trager).
+
 Daarna volgt een lijst met regels om zelf na te kijken (naast het Engels):
 - **twijfel**: het model is zelf niet zeker (met reden)
+- **spelling**: woorden die niet in het Nederlandse woordenboek staan (`pyspellchecker`)
 - **je/u**: mogelijke wisseling tussen "je" en "u" (controle in code, `checks.py`)
 - **opmaak**: meer dan 2 regels of langer dan 42 tekens
 

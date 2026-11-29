@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 import llm
-from checks import jeu_flags
+from checks import jeu_flags, spelling_flags
 from vertaal import MAX_LINES, layout_problems, to_srt
 
 POLISH_PROMPT = """You are the final editor of Dutch film subtitles that were machine-translated from Chinese. For every line you get the Chinese original ("zh", may contain OCR errors), an English subtitle ("en", a shortened helper translation, sometimes missing), and the current Dutch translation ("nl").
@@ -56,6 +56,8 @@ def main():
     p.add_argument("--bible", type=Path, help="film bible (.md)")
     p.add_argument("--batch", type=int, default=30)
     p.add_argument("--temp", type=float, default=0.3)
+    p.add_argument("--denk", action="store_true",
+                   help="laat Qwen eerst nadenken (trager, mogelijk preciezer)")
     p.add_argument("--spoilervrij", action="store_true")
     p.add_argument("--opnieuw", action="store_true", help="ook al gepolijste regels opnieuw doen")
     p.add_argument("--server", default=llm.SERVER)
@@ -87,14 +89,20 @@ def main():
                 item["too_long"] = True
             lines.append(item)
         user += "LINES:\n" + json.dumps(lines, ensure_ascii=False, indent=1)
-        msgs = [{"role": "system", "content": POLISH_PROMPT}, {"role": "user", "content": user}]
+        system = POLISH_PROMPT
+        if args.denk:
+            system += ('\n\nThink step by step about each line first. Then answer with only a JSON object: '
+                       '{"regels": [{"id": 1, "nl": "...", "twijfel": false, "reden": ""}, ...]}')
+        msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
         result = None
         t0 = time.time()
         for attempt in range(1, 4):
             try:
-                result = llm.parse_review(llm.chat(msgs, args.temp, llm.REVIEW_SCHEMA),
-                                         [r["id"] for r in batch])
+                raw = llm.chat(msgs, args.temp, llm.REVIEW_SCHEMA, think=args.denk)
+                if args.denk:
+                    raw = llm.extract_json(raw)
+                result = llm.parse_review(raw, [r["id"] for r in batch])
                 break
             except OSError as e:
                 sys.exit(f"Kan llama-server niet bereiken: {e}")
@@ -131,18 +139,22 @@ def main():
 
     # je/u-controle over de hele film (in code, geen AI)
     jeu = jeu_flags(rows)
+    names = re.findall(r"[A-Za-z]+", notes) if notes else []
+    spell = spelling_flags(rows, names)
     for r in rows:
         r["jeu"] = jeu.get(r["id"])
+        r["spelling"] = spell.get(r["id"])
     args.nljson.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    flagged = [r for r in rows if r.get("nl") and (r.get("twijfel") or r.get("jeu") or r.get("opmaak"))]
+    flagged = [r for r in rows if r.get("nl") and
+               (r.get("twijfel") or r.get("jeu") or r.get("spelling") or r.get("opmaak"))]
     print(f"\nTe controleren: {len(flagged)} regels "
           f"(twijfel {sum(1 for r in rows if r.get('twijfel'))}, "
-          f"je/u {len(jeu)}, "
+          f"je/u {len(jeu)}, spelling {len(spell)}, "
           f"opmaak {sum(1 for r in rows if r.get('opmaak'))})")
     if not args.spoilervrij:
         for r in flagged:
-            why = "; ".join(x for x in [r.get("twijfel"), r.get("jeu"),
+            why = "; ".join(x for x in [r.get("twijfel"), r.get("jeu"), r.get("spelling"),
                                         ", ".join(r.get("opmaak") or [])] if x)
             print(f"\n   {r['id']:>4}  NL: {r['nl'].replace(chr(10), ' / ')}")
             print(f"         EN: {r.get('en') or '(geen)'}")

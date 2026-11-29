@@ -40,3 +40,47 @@ def jeu_flags(rows, window=3, max_gap=10.0):
                 flags[r["id"]] = f"'je' vlak bij 'u' (regel {o['id']}): zelfde persoon?"
                 break
     return flags
+
+
+# ---------------------------------------------------------------- spelling
+
+_spell = None
+WORD_RE = re.compile(r"[A-Za-zÀ-ÿ]+(?:-[A-Za-zÀ-ÿ]+)*")
+
+
+def spelling_flags(rows, extra_words=()):
+    """Markeer woorden die niet in het Nederlandse woordenboek staan.
+
+    Woorden met een hoofdletter (namen) worden overgeslagen, net als
+    `extra_words` (bijv. namen uit de film bible). Geeft {id: reden}.
+    Vereist: pip install pyspellchecker
+    """
+    global _spell
+    if _spell is None:
+        try:
+            from spellchecker import SpellChecker
+        except ImportError:
+            print("  (spellingscontrole overgeslagen: pip install pyspellchecker)")
+            return {}
+        _spell = SpellChecker(language="nl")
+    known = {w.lower() for w in extra_words}
+    flags = {}
+    for r in rows:
+        if not r.get("nl"):
+            continue
+        text = r["nl"]
+        words = []
+        for m in WORD_RE.finditer(text):
+            w = m.group()
+            if len(w) <= 2 or w.lower() in known:
+                continue
+            # hoofdletter midden in een zin = waarschijnlijk een naam -> overslaan
+            before = text[:m.start()].rstrip(" -\"'")
+            sentence_start = not before or before[-1] in ".!?\n…"
+            if w[0].isupper() and not sentence_start:
+                continue
+            words.append(w)
+        bad = sorted(_spell.unknown([w.lower() for w in words]))
+        if bad:
+            flags[r["id"]] = "onbekend woord: " + ", ".join(bad)
+    return flags
