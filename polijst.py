@@ -54,7 +54,7 @@ def main():
     p = argparse.ArgumentParser(description="Polijst Nederlandse ondertitels.")
     p.add_argument("nljson", type=Path, help="uitvoer van vertaal.py (.nl.json)")
     p.add_argument("--bible", type=Path, help="film bible (.md)")
-    p.add_argument("--batch", type=int, default=30)
+    p.add_argument("--batch", type=int, help="regels per verzoek (standaard 30, met --denk 8)")
     p.add_argument("--temp", type=float, default=0.3)
     p.add_argument("--denk", action="store_true",
                    help="laat Qwen eerst nadenken (trager, mogelijk preciezer)")
@@ -63,6 +63,8 @@ def main():
     p.add_argument("--server", default=llm.SERVER)
     args = p.parse_args()
     llm.set_server(args.server)
+    if args.batch is None:
+        args.batch = 8 if args.denk else 30
 
     rows = json.loads(args.nljson.read_text(encoding="utf-8"))
     notes = strip_names_section(args.bible.read_text(encoding="utf-8")) if args.bible else ""
@@ -107,7 +109,8 @@ def main():
             except OSError as e:
                 sys.exit(f"Kan llama-server niet bereiken: {e}")
             except (ValueError, KeyError, json.JSONDecodeError) as e:
-                print(f"  poging {attempt} mislukt: {e}")
+                debug = args.nljson.with_name("debug_laatste_antwoord.json")
+                print(f"  poging {attempt} mislukt: {e}  [{llm.dump_last(debug)}]")
         if result is None:
             print(f"  regels {batch[0]['id']}-{batch[-1]['id']} overgeslagen")
             continue

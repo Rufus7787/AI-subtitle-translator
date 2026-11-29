@@ -43,7 +43,27 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.load(resp)
-    return data["choices"][0]["message"]["content"]
+    global LAST_RESPONSE
+    LAST_RESPONSE = data  # voor foutopsporing
+    return data["choices"][0]["message"].get("content") or ""
+
+
+LAST_RESPONSE = None
+
+
+def dump_last(path):
+    """Schrijf het laatste ruwe serverantwoord weg en geef een korte diagnose."""
+    if LAST_RESPONSE is None:
+        return "geen antwoord ontvangen"
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(LAST_RESPONSE, f, ensure_ascii=False, indent=2)
+    choice = LAST_RESPONSE["choices"][0]
+    msg = choice.get("message", {})
+    usage = LAST_RESPONSE.get("usage", {})
+    return (f"finish_reason={choice.get('finish_reason')}, "
+            f"denktekst={len(msg.get('reasoning_content') or '')} tekens, "
+            f"antwoord={len(msg.get('content') or '')} tekens, "
+            f"tokens={usage.get('total_tokens')}")
 
 
 def extract_json(text):
