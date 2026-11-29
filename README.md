@@ -9,9 +9,9 @@ Eerste doel: een Chinese film vertalen naar het Nederlands, met de **Chinese ond
 | Stap | Script | Status |
 |------|--------|--------|
 | 1. Chinese en Engelse SRT op tijd koppelen | `align.py` | ✅ |
-| 2. "Film bible" maken uit Wikipedia/TMDb (plot, personages, je/u, woordenlijst) | – | ⏳ |
+| 2. "Film bible" maken uit Wikipedia (personages, namen, je/u, woordenlijst) | `bible.py` | ✅ |
 | 3. Vertalen in batches met glijdend contextvenster en JSON-output via llama-server | `vertaal.py` | ✅ |
-| 4. Controle: regellengte, leessnelheid, consistentie | – | ⏳ |
+| 4. Polijstronde: grammatica en spelling, regellengte | `polijst.py` | ✅ |
 | 5. Review-weergave: Chinees / Engels / Nederlands naast elkaar | – | ⏳ |
 
 ## Installatie
@@ -49,6 +49,16 @@ Uitvoer (ingekort):
 }
 ```
 
+### Stap 2: film bible
+
+```
+python bible.py "Chungking Express" --jaar 1994 -o films\chungking.bible.md --spoilervrij
+```
+
+Haalt de Engelse en Chinese Wikipedia op en laat het model er notities van maken:
+personages en hun Nederlandse namen, je/u per relatie, woordenlijst. Met
+`--spoilervrij` wordt de inhoud (met plot) niet getoond.
+
 ### Stap 3: vertalen
 
 Start eerst de server met `scripts\start-server.bat` (pas de paden bovenin aan).
@@ -58,7 +68,18 @@ python vertaal.py film.aligned.json --alleen 60      # test op de eerste 60 rege
 python vertaal.py film.aligned.json --spoilervrij    # hele film, zonder tekst in beeld
 ```
 
+Met `--bible films\chungking.bible.md` krijgt het model de film bible mee.
 Het script slaat na elke batch op en gaat na een onderbreking verder waar het was.
+`--opnieuw` begint een nieuwe vertaling.
+
+### Stap 4: polijsten
+
+```
+python polijst.py films\chungking.aligned.nl.json --bible films\chungking.bible.md
+```
+
+Het model leest alleen het Nederlands en verbetert grammatica en spelling.
+De ruwe vertaling blijft bewaard (`nl_ruw`) voor de review.
 
 ## Licentie
 

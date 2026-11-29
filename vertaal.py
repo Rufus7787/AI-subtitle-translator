@@ -22,11 +22,9 @@ import argparse
 import json
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
-SERVER = "http://localhost:8080/v1/chat/completions"
+import llm
 
 MAX_CHARS_PER_LINE = 42  # gangbare norm voor ondertitels
 MAX_LINES = 2
@@ -47,55 +45,6 @@ Rules:
 - Do not add explanations, notes or quotation marks that are not in the source.
 
 Output only JSON matching the schema."""
-
-# JSON-schema: llama-server dwingt het model om exact deze vorm terug te geven.
-RESPONSE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "vertalingen": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "id": {"type": "integer"},
-                    "nl": {"type": "string"},
-                },
-                "required": ["id", "nl"],
-            },
-        }
-    },
-    "required": ["vertalingen"],
-}
-
-
-# ---------------------------------------------------------------- server
-
-def set_server(url):
-    global SERVER
-    SERVER = url
-
-
-def ask_model(messages, temperature, timeout=600):
-    body = {
-        "messages": messages,
-        "temperature": temperature,
-        "top_p": 0.9,
-        "top_k": 40,
-        "min_p": 0.05,
-        "response_format": {
-            "type": "json_schema",
-            "json_schema": {"name": "vertalingen", "schema": RESPONSE_SCHEMA},
-        },
-    }
-    req = urllib.request.Request(
-        SERVER,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.load(resp)
-    return data["choices"][0]["message"]["content"]
-
 
 # ---------------------------------------------------------------- prompt
 
@@ -121,21 +70,6 @@ def build_user_message(batch, before, after, bible):
 
 
 # ---------------------------------------------------------------- controle
-
-def check_answer(raw, batch):
-    """Geeft {id: nl} terug, of gooit ValueError met de reden."""
-    data = json.loads(raw)
-    items = data["vertalingen"]
-    expected = [x["id"] for x in batch]
-    got = [it["id"] for it in items]
-    if got != expected:
-        raise ValueError(f"ids kloppen niet: verwacht {expected[:3]}..., kreeg {got[:3]}... "
-                         f"({len(got)} i.p.v. {len(expected)})")
-    empty = [it["id"] for it in items if not it["nl"].strip()]
-    if empty:
-        raise ValueError(f"lege vertaling voor id {empty}")
-    return {it["id"]: it["nl"].strip() for it in items}
-
 
 def layout_problems(nl):
     lines = nl.split("\n")
@@ -169,15 +103,16 @@ def main():
     p.add_argument("--alleen", type=int, help="vertaal alleen de eerste N regels (om te testen)")
     p.add_argument("--spoilervrij", action="store_true",
                    help="toon geen ondertiteltekst in het venster, alleen voortgang")
-    p.add_argument("--server", default=SERVER, help=f"llama-server URL (standaard {SERVER})")
+    p.add_argument("--opnieuw", action="store_true", help="begin opnieuw (oude vertaling overschrijven)")
+    p.add_argument("--server", default=llm.SERVER, help=f"llama-server URL (standaard {llm.SERVER})")
     args = p.parse_args()
-    set_server(args.server)
+    llm.set_server(args.server)
 
     out_json = args.aligned.with_suffix(".nl.json")
     out_srt = args.aligned.with_suffix(".nl.srt")
 
     # verder gaan waar we gebleven waren?
-    if out_json.exists():
+    if out_json.exists() and not args.opnieuw:
         rows = json.loads(out_json.read_text(encoding="utf-8"))
         print(f"Verder met {out_json.name} ({sum(1 for r in rows if r.get('nl'))} al vertaald)")
     else:
@@ -215,11 +150,11 @@ def main():
         for attempt in range(1, 4):
             try:
                 t0 = time.time()
-                raw = ask_model(messages, args.temp)
-                result = check_answer(raw, batch)
+                raw = llm.chat(messages, args.temp, llm.LINES_SCHEMA)
+                result = llm.parse_lines(raw, [x["id"] for x in batch])
                 break
-            except urllib.error.URLError as e:
-                sys.exit(f"\nKan llama-server niet bereiken op {SERVER}: {e.reason}\n"
+            except OSError as e:
+                sys.exit(f"\nKan llama-server niet bereiken op {llm.SERVER}: {e}\n"
                          f"Draait scripts\\start-server.bat?")
             except (ValueError, KeyError, json.JSONDecodeError) as e:
                 print(f"  poging {attempt} mislukt: {e}")
