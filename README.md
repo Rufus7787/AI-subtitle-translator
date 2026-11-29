@@ -10,7 +10,7 @@ Eerste doel: een Chinese film vertalen naar het Nederlands, met de **Chinese ond
 |------|--------|--------|
 | 1. Chinese en Engelse SRT op tijd koppelen | `align.py` | ✅ |
 | 2. "Film bible" maken uit Wikipedia/TMDb (plot, personages, je/u, woordenlijst) | – | ⏳ |
-| 3. Vertalen in batches met glijdend contextvenster en JSON-output via llama-server | – | ⏳ |
+| 3. Vertalen in batches met glijdend contextvenster en JSON-output via llama-server | `vertaal.py` | ✅ |
 | 4. Controle: regellengte, leessnelheid, consistentie | – | ⏳ |
 | 5. Review-weergave: Chinees / Engels / Nederlands naast elkaar | – | ⏳ |
 
@@ -48,6 +48,17 @@ Uitvoer (ingekort):
   "en_ids": [1]
 }
 ```
+
+### Stap 3: vertalen
+
+Start eerst de server met `scripts\start-server.bat` (pas de paden bovenin aan).
+
+```
+python vertaal.py film.aligned.json --alleen 60      # test op de eerste 60 regels
+python vertaal.py film.aligned.json --spoilervrij    # hele film, zonder tekst in beeld
+```
+
+Het script slaat na elke batch op en gaat na een onderbreking verder waar het was.
 
 ## Licentie
 

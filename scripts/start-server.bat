@@ -24,6 +24,7 @@ set MIN_P=0.05
   --port 8080 ^
   -ngl 99 ^
   -c %CTX% ^
+  -np 1 ^
   --jinja ^
   --reasoning-budget 0 ^
   --cache-type-k q8_0 --cache-type-v q8_0 ^
@@ -31,6 +32,7 @@ set MIN_P=0.05
 
 REM Uitleg van de vlaggen:
 REM   -ngl 99               alle lagen op de GPU
+REM   -np 1                 een verzoek tegelijk, met de volle context
 REM   --jinja               gebruik de chat-template van het model
 REM   --reasoning-budget 0  thinking uit: sneller, en voor vertalen
 REM                         meestal niet nodig (later testen!)
