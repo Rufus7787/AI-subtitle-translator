@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Gegenereerde bestanden
+*.aligned.json
+output/
+
+# Echte filmondertitels niet meecommitten (alleen de voorbeelden)
+*.srt
+!examples/*.srt

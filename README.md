@@ -1,0 +1,54 @@
+# AI Subtitle Translator
+
+Vertaal filmondertitels met een **lokaal** taalmodel (llama.cpp / llama-server), met context over de film zodat namen, toon en aanspreekvormen (je/u) kloppen.
+
+Eerste doel: een Chinese film vertalen naar het Nederlands, met de **Chinese ondertitels als hoofdbron** en de **Engelse ondertitels als hulp en controle**.
+
+## Pipeline (gepland)
+
+| Stap | Script | Status |
+|------|--------|--------|
+| 1. Chinese en Engelse SRT op tijd koppelen | `align.py` | ✅ |
+| 2. "Film bible" maken uit Wikipedia/TMDb (plot, personages, je/u, woordenlijst) | – | ⏳ |
+| 3. Vertalen in batches met glijdend contextvenster en JSON-output via llama-server | – | ⏳ |
+| 4. Controle: regellengte, leessnelheid, consistentie | – | ⏳ |
+| 5. Review-weergave: Chinees / Engels / Nederlands naast elkaar | – | ⏳ |
+
+## Installatie
+
+```
+pip install -r requirements.txt
+```
+
+## Gebruik
+
+### Stap 1: ondertitels koppelen
+
+```
+python align.py film.zh.srt film.en.srt -o film.aligned.json
+```
+
+Voor elke Chinese ondertitel worden de Engelse regels gezocht die in tijd overlappen. Chinese bestanden in GBK/GB18030 of Big5 worden automatisch herkend.
+
+Probeer het met de voorbeeldbestanden:
+
+```
+python align.py examples/film.zh.srt examples/film.en.srt
+```
+
+Uitvoer (ingekort):
+
+```json
+{
+  "id": 1,
+  "start": "00:00:01,000",
+  "end": "00:00:03,000",
+  "zh": "师父，您回来了。",
+  "en": "Master, you're back.",
+  "en_ids": [1]
+}
+```
+
+## Licentie
+
+MIT
