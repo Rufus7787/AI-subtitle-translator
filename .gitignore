@@ -10,3 +10,6 @@ output/
 # Echte filmondertitels niet meecommitten (alleen de voorbeelden)
 *.srt
 !examples/*.srt
+
+# Eigen paden/instellingen
+scripts/config.bat

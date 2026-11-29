@@ -1,9 +1,11 @@
 @echo off
 REM ============================================================
 REM  start-server.bat - llama-server voor de ondertitelvertaler
-REM  Pas MODEL en LLAMA aan naar jouw paden.
+REM  Je eigen paden zet je in scripts\config.bat (zie config.example.bat).
+REM  Dat bestand negeert git, dus 'git pull' botst er nooit mee.
 REM ============================================================
 
+REM Standaardwaarden (worden overschreven door config.bat)
 set LLAMA=C:\llama.cpp\llama-server.exe
 set MODEL=C:\models\Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf
 
@@ -18,6 +20,9 @@ set TEMP=0.4
 set TOP_P=0.9
 set TOP_K=40
 set MIN_P=0.05
+
+REM Eigen instellingen laden (paden, en eventueel CTX/TEMP enz.)
+if exist "%~dp0config.bat" call "%~dp0config.bat"
 
 "%LLAMA%" ^
   -m "%MODEL%" ^
