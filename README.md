@@ -74,7 +74,11 @@ voor vertalen is gemaakt. Start dan de server met `scripts\start-server.bat hymt
 (zet `MODEL_HYMT` in `scripts\config.bat`).
 
 **Termenlijst (optioneel, alleen hymt):** `films\chungking.termen.txt` met per regel
-`Chinees = Nederlands`, bijvoorbeeld `山口百惠 = Yamaguchi Momoe`. Wordt automatisch gevonden.
+`Chinees = Nederlands`, bijvoorbeeld `山口百惠 = Yamaguchi Momoe`. Wordt automatisch gevonden. Daarnaast gaat altijd `termen/algemeen.txt` mee:
+valkuilen die in elke Chinese film voorkomen (失戀, 伯母, 拜拜…).
+
+Na het vertalen met hymt worden regels met een je/u-wissel naast
+"mevrouw/meneer/u" automatisch opnieuw vertaald met "u".
 
 Met `--bible films\chungking.bible.md` krijgt het model de film bible mee.
 Het script slaat na elke batch op en gaat na een onderbreking verder waar het was.

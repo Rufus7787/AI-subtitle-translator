@@ -107,12 +107,13 @@ def _finish(row, nl):
     return break_lines(nl)
 
 
-def translate(batch, bible="", terms=(), log=print):
+def translate(batch, bible="", terms=(), log=print, temperature=None):
     """Vertaal een lijst rijen. Geeft {id: nl}."""
+    sampling = dict(SAMPLING, **({"temperature": temperature} if temperature is not None else {}))
     background = background_from_bible(bible)
     segments = [_segment(r) for r in batch]
     messages = [{"role": "user", "content": _prompt(segments, background, terms)}]
-    raw = llm.chat(messages, sampling=SAMPLING)
+    raw = llm.chat(messages, sampling=sampling)
     pieces = [p.strip() for p in raw.split(SEP)]
 
     if len(pieces) == len(batch) and all(pieces):
@@ -122,6 +123,37 @@ def translate(batch, bible="", terms=(), log=print):
     out = {}
     for r, seg in zip(batch, segments):
         raw = llm.chat([{"role": "user", "content": _prompt([seg], background, terms)}],
-                       sampling=SAMPLING)
+                       sampling=sampling)
         out[r["id"]] = _finish(r, raw.replace(SEP, " "))
     return out
+
+
+FORMAL_TASK = ("Address the listener formally in Dutch: use \"u\", \"uw\" and \"alstublieft\", "
+               "never \"je\", \"jij\", \"jouw\" or \"alsjeblieft\". Keep the meaning.")
+FORMAL_HINT = re.compile(r"\b(u|uw|alstublieft|mevrouw|meneer)\b", re.I)
+
+
+def fix_formality(rows, bible="", terms=(), window=3, log=print, temperature=None):
+    """Vertaal regels met een je/u-melding opnieuw met "u", als de regel of
+    een buurregel (zelfde gesprek) formeel is. Geeft het aantal gerepareerde regels."""
+    from checks import jeu_flags
+    flags = jeu_flags(rows)
+    if not flags:
+        return 0
+    background = background_from_bible(bible)
+    sampling = dict(SAMPLING, **({"temperature": temperature} if temperature is not None else {}))
+    index = {r["id"]: i for i, r in enumerate(rows)}
+    fixed = 0
+    for rid in flags:
+        i = index[rid]
+        near = rows[max(0, i - window): i + window + 1]
+        if not any(FORMAL_HINT.search(n.get("nl") or "") for n in near):
+            continue
+        r = rows[i]
+        prompt = _prompt([_segment(r)], background, terms) + "\n\nAdditional requirement: " + FORMAL_TASK
+        new = _finish(r, llm.chat([{"role": "user", "content": prompt}], sampling=sampling).replace(SEP, " "))
+        if new and new != r["nl"]:
+            r.setdefault("nl_ruw", r["nl"])
+            r["nl"] = new
+            fixed += 1
+    return fixed

@@ -103,7 +103,7 @@ def main():
                    help="qwen (algemeen model, JSON) of hymt (Tencent Hy-MT2 vertaalmodel)")
     p.add_argument("--batch", type=int, help="regels per verzoek (standaard: qwen 30, hymt 20)")
     p.add_argument("--context", type=int, default=5, help="regels context ervoor/erna (standaard 5)")
-    p.add_argument("--temp", type=float, default=0.4, help="temperature (standaard 0.4)")
+    p.add_argument("--temp", type=float, help="temperature (standaard: qwen 0.4, hymt 0.7)")
     p.add_argument("--alleen", type=int, help="vertaal alleen de eerste N regels (om te testen)")
     p.add_argument("--spoilervrij", action="store_true",
                    help="toon geen ondertiteltekst in het venster, alleen voortgang")
@@ -137,9 +137,10 @@ def main():
 
     terms_path = Path(str(args.bible or args.aligned).replace(".bible.md", "").replace(".aligned.json", "") + ".termen.txt") \
         if (args.bible or args.aligned) else None
-    terms = hymt.load_terms(terms_path)
+    general = hymt.load_terms(Path(__file__).parent / "termen" / "algemeen.txt")
+    terms = hymt.load_terms(terms_path) + general
     if terms:
-        print(f"Termenlijst: {terms_path.name} ({len(terms)} termen)")
+        print(f"Termen: {len(terms) - len(general)} voor deze film, {len(general)} algemeen")
 
     limit = min(args.alleen or len(rows), len(rows))
     todo = [i for i in range(limit) if not rows[i].get("nl")]
@@ -168,9 +169,10 @@ def main():
             try:
                 t0 = time.time()
                 if args.engine == "hymt":
-                    result = hymt.translate(batch, bible, terms)
+                    result = hymt.translate(batch, bible, terms, temperature=args.temp)
                 else:
-                    raw = llm.chat(messages, args.temp, llm.LINES_SCHEMA)
+                    raw = llm.chat(messages, args.temp if args.temp is not None else 0.4,
+                                   llm.LINES_SCHEMA)
                     result = llm.parse_lines(raw, [x["id"] for x in batch])
                 break
             except OSError as e:
@@ -199,6 +201,14 @@ def main():
         # tussentijds opslaan
         out_json.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
         i += len(idx)
+
+    if args.engine == "hymt":
+        n = hymt.fix_formality(rows[:limit], bible, terms, temperature=args.temp)
+        if n:
+            print(f"je/u: {n} regels opnieuw vertaald met 'u'")
+            for r in rows[:limit]:
+                r["opmaak"] = layout_problems(r["nl"]) if r.get("nl") else []
+            out_json.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
 
     out_srt.write_text(to_srt(rows[:limit] if args.alleen else rows), encoding="utf-8")
     probs = sum(1 for r in rows if r.get("opmaak"))
