@@ -41,6 +41,7 @@ Rules:
 - Dutch subtitle style: at most 2 lines per subtitle and at most 42 characters per line. Use "\\n" for a line break. Shorten where needed; keep the meaning, drop filler.
 - Choose "je" or "u" based on the relationship between speakers (e.g. strangers, elders, a partner's parents: usually "u"). Follow the film notes if they say anything about this.
 - Keep names as given in the film notes. Do not translate names.
+- Never write the Chinese nickname prefix 阿 as "Ah", "A-" or "A": 阿May -> "May", 阿武 -> the name from the film notes.
 - A line starting with "- " is a two-speaker line: keep the "- " for each speaker, one speaker per line.
 - Do not add explanations, notes or quotation marks that are not in the source.
 

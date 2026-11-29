@@ -1,6 +1,7 @@
 """
-polijst.py - Tweede ronde: Qwen leest alleen de Nederlandse ondertitels en
-verbetert grammatica, spelling en woordvolgorde. De betekenis blijft gelijk.
+polijst.py - Tweede ronde (controle): Qwen legt de Nederlandse vertaling naast
+het Chinees en Engels, verbetert betekenisfouten en daarna grammatica,
+spelling, namen en regellengte.
 
 Gebruik:
     python polijst.py films\\chungking.aligned.nl.json
@@ -21,20 +22,15 @@ from pathlib import Path
 import llm
 from vertaal import layout_problems, to_srt
 
-POLISH_PROMPT = """You are a Dutch copy editor for film subtitles. You receive Dutch subtitle lines that were machine-translated from Chinese.
+POLISH_PROMPT = """You are the final editor of Dutch film subtitles that were machine-translated from Chinese. For every line you get the Chinese original ("zh", may contain OCR errors), an English subtitle ("en", a shortened helper translation, sometimes missing), and the current Dutch translation ("nl").
 
-Fix ONLY:
-- grammar, word order, spelling and typos (e.g. "verstore" -> "stoor")
-- sentences that are not natural Dutch; rewrite them into natural spoken Dutch with the same meaning
-- names: make them consistent with the film notes (if provided)
+Check every line in this order and fix what is wrong:
+1. MEANING: does "nl" say what "zh" says? Machine translations often get idioms wrong (e.g. 失戀 = heartbroken / dumped, NOT "in love"). When unsure, the English line usually shows the intended meaning.
+2. DUTCH: grammar, word order, missing subject, spelling, non-existent words (e.g. "inzagelt"), wrong article (het vocht). It must sound like natural spoken Dutch.
+3. NAMES: as in the film notes. Never keep the prefix "Ah", "A-" or "A" from 阿 (阿May -> "May").
+4. LENGTH: at most 2 lines and at most 42 characters per line ("\\n" = line break). If a line is marked "too_long", shorten it.
 
-Do NOT:
-- change the meaning, add information or remove information
-- change "je"/"u" choices unless the film notes say otherwise
-- merge or split lines; return exactly the same ids in the same order
-- make lines longer than 42 characters per line or more than 2 lines ("\\n" = line break)
-
-If a line is already correct, return it unchanged.
+Keep "je"/"u" choices unless clearly wrong for the relationship. Do not add information. Return exactly the same ids in the same order; return a line unchanged only if it is really correct.
 Output only JSON matching the schema."""
 
 
@@ -52,8 +48,8 @@ def main():
     p = argparse.ArgumentParser(description="Polijst Nederlandse ondertitels.")
     p.add_argument("nljson", type=Path, help="uitvoer van vertaal.py (.nl.json)")
     p.add_argument("--bible", type=Path, help="film bible (.md)")
-    p.add_argument("--batch", type=int, default=40)
-    p.add_argument("--temp", type=float, default=0.2)
+    p.add_argument("--batch", type=int, default=30)
+    p.add_argument("--temp", type=float, default=0.3)
     p.add_argument("--spoilervrij", action="store_true")
     p.add_argument("--opnieuw", action="store_true", help="ook al gepolijste regels opnieuw doen")
     p.add_argument("--server", default=llm.SERVER)
@@ -76,8 +72,15 @@ def main():
         user = ""
         if notes:
             user += "FILM NOTES:\n" + notes + "\n\n"
-        user += "LINES:\n" + json.dumps([{"id": r["id"], "nl": r["nl"]} for r in batch],
-                                        ensure_ascii=False, indent=1)
+        lines = []
+        for r in batch:
+            item = {"id": r["id"], "zh": r["zh"], "en": r.get("en", ""), "nl": r["nl"]}
+            if r.get("voiceover"):
+                item["voiceover"] = True
+            if r.get("opmaak"):
+                item["too_long"] = True
+            lines.append(item)
+        user += "LINES:\n" + json.dumps(lines, ensure_ascii=False, indent=1)
         msgs = [{"role": "system", "content": POLISH_PROMPT}, {"role": "user", "content": user}]
 
         result = None
