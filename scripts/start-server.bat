@@ -1,0 +1,40 @@
+@echo off
+REM ============================================================
+REM  start-server.bat - llama-server voor de ondertitelvertaler
+REM  Pas MODEL en LLAMA aan naar jouw paden.
+REM ============================================================
+
+set LLAMA=C:\llama.cpp\llama-server.exe
+set MODEL=C:\models\Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf
+
+REM Contextlengte. Film bible + batch van ~30 regels + context past
+REM ruim in 16k. Krijg je "out of memory": verlaag naar 12288 of 8192.
+set CTX=16384
+
+REM --- Sampling (standaardwaarden; vertaal.py stuurt ze ook per verzoek mee)
+REM Vertalen wil je voorspelbaar, maar niet volledig greedy:
+REM Qwen-modellen gaan bij temperature 0 soms herhalen.
+set TEMP=0.4
+set TOP_P=0.9
+set TOP_K=40
+set MIN_P=0.05
+
+"%LLAMA%" ^
+  -m "%MODEL%" ^
+  --port 8080 ^
+  -ngl 99 ^
+  -c %CTX% ^
+  --jinja ^
+  --reasoning-budget 0 ^
+  --cache-type-k q8_0 --cache-type-v q8_0 ^
+  --temp %TEMP% --top-p %TOP_P% --top-k %TOP_K% --min-p %MIN_P%
+
+REM Uitleg van de vlaggen:
+REM   -ngl 99               alle lagen op de GPU
+REM   --jinja               gebruik de chat-template van het model
+REM   --reasoning-budget 0  thinking uit: sneller, en voor vertalen
+REM                         meestal niet nodig (later testen!)
+REM   --cache-type-k/v q8_0 KV-cache halveren zodat meer context
+REM                         in je 16GB VRAM past
+
+pause

@@ -1,0 +1,2 @@
+# Windows-batchbestanden altijd met CRLF, anders kan cmd.exe ze verkeerd lezen
+*.bat text eol=crlf
