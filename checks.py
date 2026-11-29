@@ -89,3 +89,61 @@ def spelling_flags(rows, extra_words=()):
         if bad:
             flags[r["id"]] = "onbekend woord: " + ", ".join(bad)
     return flags
+
+
+# ---------------------------------------------------------------- namen
+
+NAME_RE = re.compile(r"[A-Z][a-zà-ÿ]+(?:\s+[A-Z][a-zà-ÿ]+)*")
+
+
+def name_flags(rows, known_text=""):
+    """Markeer namen in het Nederlands die niet in de Engelse regel staan.
+
+    Vangt verzonnen namen ("Miyuki Yamamoto" waar EN "Yamaguchi Momoe" zegt).
+    Woorden aan het begin van een zin en namen uit de bible tellen niet mee.
+    Geeft {id: reden}.
+    """
+    known = set(re.findall(r"[A-Za-z]+", known_text.lower()))
+    flags = {}
+    for r in rows:
+        nl, en = r.get("nl") or "", (r.get("en") or "").lower()
+        if not nl or not en:
+            continue
+        odd = []
+        for m in NAME_RE.finditer(nl):
+            before = nl[:m.start()].rstrip(" -\"'“‘")
+            words = m.group().split()
+            if not before or before[-1] in ".!?\n…:":
+                words = words[1:]  # eerste woord van een zin is geen bewijs
+            for w in words:
+                if w.lower() not in en and w.lower() not in known:
+                    odd.append(w)
+        if odd:
+            flags[r["id"]] = "naam niet in Engels: " + ", ".join(odd)
+    return flags
+
+
+def run_all(rows, bible=""):
+    """Voer alle codecontroles uit en zet de resultaten in de rijen."""
+    from vertaal import layout_problems
+    names = re.findall(r"[A-Za-z]+", bible)
+    jeu, spell, nm = jeu_flags(rows), spelling_flags(rows, names), name_flags(rows, bible)
+    for r in rows:
+        if r.get("nl"):
+            r["jeu"], r["spelling"], r["naam"] = jeu.get(r["id"]), spell.get(r["id"]), nm.get(r["id"])
+            r["opmaak"] = layout_problems(r["nl"])
+    return {"je/u": len(jeu), "spelling": len(spell), "naam": len(nm),
+            "opmaak": sum(1 for r in rows if r.get("opmaak")),
+            "twijfel": sum(1 for r in rows if r.get("twijfel"))}
+
+
+def report(rows, spoilervrij=False):
+    keys = ("twijfel", "jeu", "spelling", "naam")
+    flagged = [r for r in rows if r.get("nl") and (any(r.get(k) for k in keys) or r.get("opmaak"))]
+    if not spoilervrij:
+        for r in flagged:
+            why = "; ".join([r[k] for k in keys if r.get(k)] + [", ".join(r.get("opmaak") or [])])
+            print(f"\n   {r['id']:>4}  NL: {r['nl'].replace(chr(10), ' / ')}")
+            print(f"         EN: {r.get('en') or '(geen)'}")
+            print(f"         ?   {why.strip('; ')}")
+    return flagged

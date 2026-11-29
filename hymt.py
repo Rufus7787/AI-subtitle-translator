@@ -36,10 +36,33 @@ def _segment(row):
     return " ".join(row["zh"].split("\n"))
 
 
-def _prompt(segments, background):
+STYLE = ("The style must strictly conform to concise film subtitles: short, natural spoken "
+         "Dutch, at most about 80 characters per segment. Shorten where needed, keep the meaning.")
+
+
+def load_terms(path):
+    """Termenlijst: per regel 'Chinees = Nederlands'. Regels met # zijn commentaar."""
+    terms = []
+    if path and path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                zh, nl = (x.strip() for x in line.split("=", 1))
+                if zh and nl:
+                    terms.append((zh, nl))
+    return terms
+
+
+def _prompt(segments, background, terms=()):
     parts = []
     if background:
         parts.append("Background information:\n" + background)
+    text = "\n".join(segments)
+    used = [(zh, nl) for zh, nl in terms if zh in text]  # alleen termen die voorkomen
+    if used:
+        parts.append("Reference the following translations:\n"
+                     + "\n".join(f"{zh} translates to {nl}" for zh, nl in used))
+    parts.append(STYLE)
     n = len(segments)
     if n == 1:
         parts.append("Please translate the following text into Dutch, taking the provided "
@@ -84,11 +107,11 @@ def _finish(row, nl):
     return break_lines(nl)
 
 
-def translate(batch, bible="", log=print):
+def translate(batch, bible="", terms=(), log=print):
     """Vertaal een lijst rijen. Geeft {id: nl}."""
     background = background_from_bible(bible)
     segments = [_segment(r) for r in batch]
-    messages = [{"role": "user", "content": _prompt(segments, background)}]
+    messages = [{"role": "user", "content": _prompt(segments, background, terms)}]
     raw = llm.chat(messages, sampling=SAMPLING)
     pieces = [p.strip() for p in raw.split(SEP)]
 
@@ -98,6 +121,7 @@ def translate(batch, bible="", log=print):
     log(f"  {len(pieces)} stukken i.p.v. {len(batch)}: regel voor regel opnieuw")
     out = {}
     for r, seg in zip(batch, segments):
-        raw = llm.chat([{"role": "user", "content": _prompt([seg], background)}], sampling=SAMPLING)
+        raw = llm.chat([{"role": "user", "content": _prompt([seg], background, terms)}],
+                       sampling=SAMPLING)
         out[r["id"]] = _finish(r, raw.replace(SEP, " "))
     return out

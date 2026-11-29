@@ -135,6 +135,12 @@ def main():
     elif bible:
         print(f"Film bible geladen: {args.bible.name} (inhoud verborgen: spoilervrij)")
 
+    terms_path = Path(str(args.bible or args.aligned).replace(".bible.md", "").replace(".aligned.json", "") + ".termen.txt") \
+        if (args.bible or args.aligned) else None
+    terms = hymt.load_terms(terms_path)
+    if terms:
+        print(f"Termenlijst: {terms_path.name} ({len(terms)} termen)")
+
     limit = min(args.alleen or len(rows), len(rows))
     todo = [i for i in range(limit) if not rows[i].get("nl")]
     if not todo:
@@ -162,7 +168,7 @@ def main():
             try:
                 t0 = time.time()
                 if args.engine == "hymt":
-                    result = hymt.translate(batch, bible)
+                    result = hymt.translate(batch, bible, terms)
                 else:
                     raw = llm.chat(messages, args.temp, llm.LINES_SCHEMA)
                     result = llm.parse_lines(raw, [x["id"] for x in batch])

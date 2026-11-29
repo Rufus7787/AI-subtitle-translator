@@ -73,6 +73,9 @@ python vertaal.py film.aligned.json --spoilervrij    # hele film, zonder tekst i
 voor vertalen is gemaakt. Start dan de server met `scripts\start-server.bat hymt`
 (zet `MODEL_HYMT` in `scripts\config.bat`).
 
+**Termenlijst (optioneel, alleen hymt):** `films\chungking.termen.txt` met per regel
+`Chinees = Nederlands`, bijvoorbeeld `山口百惠 = Yamaguchi Momoe`. Wordt automatisch gevonden.
+
 Met `--bible films\chungking.bible.md` krijgt het model de film bible mee.
 Het script slaat na elke batch op en gaat na een onderbreking verder waar het was.
 `--opnieuw` begint een nieuwe vertaling.
@@ -93,6 +96,15 @@ Daarna volgt een lijst met regels om zelf na te kijken (naast het Engels):
 - **spelling**: woorden die niet in het Nederlandse woordenboek staan (`pyspellchecker`)
 - **je/u**: mogelijke wisseling tussen "je" en "u" (controle in code, `checks.py`)
 - **opmaak**: meer dan 2 regels of langer dan 42 tekens
+
+### Alleen controleren (zonder AI)
+
+```
+python controleer.py films\chungking.aligned.nl.json
+```
+
+Spelling, je/u-wissels, namen die niet in de Engelse ondertitel staan en
+regellengte. Je krijgt een lijst om zelf naast het Engels na te kijken.
 
 ## Licentie
 
