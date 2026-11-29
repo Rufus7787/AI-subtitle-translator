@@ -68,6 +68,11 @@ python vertaal.py film.aligned.json --alleen 60      # test op de eerste 60 rege
 python vertaal.py film.aligned.json --spoilervrij    # hele film, zonder tekst in beeld
 ```
 
+**Motor kiezen:** `--engine qwen` (standaard) of `--engine hymt` voor
+[Tencent Hy-MT2](https://huggingface.co/tencent/Hy-MT2-7B), een model dat speciaal
+voor vertalen is gemaakt. Start dan de server met `scripts\start-server.bat hymt`
+(zet `MODEL_HYMT` in `scripts\config.bat`).
+
 Met `--bible films\chungking.bible.md` krijgt het model de film bible mee.
 Het script slaat na elke batch op en gaat na een onderbreking verder waar het was.
 `--opnieuw` begint een nieuwe vertaling.

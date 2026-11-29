@@ -24,6 +24,13 @@ set MIN_P=0.05
 REM Eigen instellingen laden (paden, en eventueel CTX/TEMP enz.)
 if exist "%~dp0config.bat" call "%~dp0config.bat"
 
+REM Ander model kiezen:  start-server.bat hymt
+if /i "%~1"=="hymt" (
+  if not defined MODEL_HYMT ( echo Zet MODEL_HYMT in scripts\config.bat & pause & exit /b 1 )
+  set MODEL=%MODEL_HYMT%
+)
+echo Model: %MODEL%
+
 "%LLAMA%" ^
   -m "%MODEL%" ^
   --port 8080 ^

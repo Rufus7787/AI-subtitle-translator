@@ -13,7 +13,7 @@ def set_server(url):
     SERVER = url
 
 
-def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
+def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False, sampling=None):
     """Stuur een chat naar llama-server en geef de tekst van het antwoord terug.
 
     Met `schema` (een JSON-schema) dwingt llama-server af dat het antwoord
@@ -31,6 +31,8 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
         "top_k": 40,
         "min_p": 0.05,
     }
+    if sampling:  # eigen instellingen van een model (bijv. Hy-MT2) gaan voor
+        body.update(sampling)
     if think:
         # Qwen-aanbeveling voor denk-modus; lage temperature geeft herhalingslussen
         body.update(temperature=max(temperature, 0.6), top_p=0.95, top_k=20,

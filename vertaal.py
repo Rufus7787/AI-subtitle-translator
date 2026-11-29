@@ -24,6 +24,7 @@ import sys
 import time
 from pathlib import Path
 
+import hymt
 import llm
 
 MAX_CHARS_PER_LINE = 42  # gangbare norm voor ondertitels
@@ -98,7 +99,9 @@ def main():
     p = argparse.ArgumentParser(description="Vertaal ondertitels met een lokaal model.")
     p.add_argument("aligned", type=Path, help="uitvoer van align.py (.json)")
     p.add_argument("--bible", type=Path, help="film bible (.md) met achtergrond en namen")
-    p.add_argument("--batch", type=int, default=30, help="regels per verzoek (standaard 30)")
+    p.add_argument("--engine", choices=["qwen", "hymt"], default="qwen",
+                   help="qwen (algemeen model, JSON) of hymt (Tencent Hy-MT2 vertaalmodel)")
+    p.add_argument("--batch", type=int, help="regels per verzoek (standaard: qwen 30, hymt 20)")
     p.add_argument("--context", type=int, default=5, help="regels context ervoor/erna (standaard 5)")
     p.add_argument("--temp", type=float, default=0.4, help="temperature (standaard 0.4)")
     p.add_argument("--alleen", type=int, help="vertaal alleen de eerste N regels (om te testen)")
@@ -108,6 +111,9 @@ def main():
     p.add_argument("--server", default=llm.SERVER, help=f"llama-server URL (standaard {llm.SERVER})")
     args = p.parse_args()
     llm.set_server(args.server)
+    if args.batch is None:
+        args.batch = 20 if args.engine == "hymt" else 30
+    print(f"Motor: {args.engine}, {args.batch} regels per verzoek")
 
     out_json = args.aligned.with_suffix(".nl.json")
     out_srt = args.aligned.with_suffix(".nl.srt")
@@ -155,8 +161,11 @@ def main():
         for attempt in range(1, 4):
             try:
                 t0 = time.time()
-                raw = llm.chat(messages, args.temp, llm.LINES_SCHEMA)
-                result = llm.parse_lines(raw, [x["id"] for x in batch])
+                if args.engine == "hymt":
+                    result = hymt.translate(batch, bible)
+                else:
+                    raw = llm.chat(messages, args.temp, llm.LINES_SCHEMA)
+                    result = llm.parse_lines(raw, [x["id"] for x in batch])
                 break
             except OSError as e:
                 sys.exit(f"\nKan llama-server niet bereiken op {llm.SERVER}: {e}\n"

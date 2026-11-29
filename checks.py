@@ -45,6 +45,9 @@ def jeu_flags(rows, window=3, max_gap=10.0):
 # ---------------------------------------------------------------- spelling
 
 _spell = None
+# gangbare woorden in ondertitels die niet in het woordenboek staan
+ALLOW = {"hey", "hoi", "oké", "okay", "ok", "hè", "hé", "nou", "joh", "pff", "sorry",
+         "date", "crush", "cool", "coole", "zielgenoot", "zielgenoten"}
 WORD_RE = re.compile(r"[A-Za-zÀ-ÿ]+(?:-[A-Za-zÀ-ÿ]+)*")
 
 
@@ -72,7 +75,9 @@ def spelling_flags(rows, extra_words=()):
         words = []
         for m in WORD_RE.finditer(text):
             w = m.group()
-            if len(w) <= 2 or w.lower() in known:
+            if len(w) <= 2 or w.lower() in known or w.lower() in ALLOW:
+                continue
+            if re.fullmatch(r"(?:[A-Za-z]-)+[A-Za-z]", w):  # gespeld: M-I-N-G
                 continue
             # hoofdletter midden in een zin = waarschijnlijk een naam -> overslaan
             before = text[:m.start()].rstrip(" -\"'")
