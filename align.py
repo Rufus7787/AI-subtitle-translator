@@ -13,6 +13,7 @@ Vereist:  pip install srt
 
 import argparse
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -21,6 +22,19 @@ import srt
 # Chinese SRT's zijn vaak niet in UTF-8 opgeslagen maar in GBK/GB18030
 # (vereenvoudigd) of Big5 (traditioneel). We proberen ze op volgorde.
 ENCODINGS = ["utf-8-sig", "utf-16", "gb18030", "big5"]
+
+
+TAG_RE = re.compile(r"<[^>]+>|\{\\[^}]*\}")  # <i>, <font ...>, {\\an2}
+
+
+def clean(text: str) -> str:
+    """Verwijder opmaak-tags en zet regels achter elkaar."""
+    return " ".join(TAG_RE.sub("", text).split())
+
+
+def is_italic(text: str) -> bool:
+    """Cursief betekent in ondertitels meestal voice-over / gedachten."""
+    return "<i>" in text.lower()
 
 
 def read_srt(path: Path) -> list[srt.Subtitle]:
@@ -74,8 +88,10 @@ def align(zh_subs, en_subs, min_overlap_ratio=0.3):
             "start": srt.timedelta_to_srt_timestamp(zh.start),
             "end": srt.timedelta_to_srt_timestamp(zh.end),
             "zh": zh.content.strip(),
-            "en": " ".join(m.content.replace("\n", " ").strip() for m in matches),
+            "en": " ".join(clean(m.content) for m in matches),
             "en_ids": [m.index for m in matches],
+            # voice-over als de Engelse regel(s) cursief zijn
+            "voiceover": bool(matches) and all(is_italic(m.content) for m in matches),
         })
     return result
 
