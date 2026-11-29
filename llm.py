@@ -36,16 +36,51 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
             "type": "json_schema",
             "json_schema": {"name": "antwoord", "schema": schema},
         }
+    body["stream"] = True  # in stukjes: Ctrl+C werkt en de server stopt dan ook
     req = urllib.request.Request(
         SERVER,
         data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
+    content, reasoning = [], []
+    finish, usage = None, {}
+    shown = 0
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        data = json.load(resp)
+        for raw_line in resp:
+            line = raw_line.decode("utf-8").strip()
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if payload == "[DONE]":
+                break
+            chunk = json.loads(payload)
+            if chunk.get("usage"):
+                usage = chunk["usage"]
+            for ch in chunk.get("choices", []):
+                delta = ch.get("delta", {})
+                if delta.get("content"):
+                    content.append(delta["content"])
+                if delta.get("reasoning_content"):
+                    reasoning.append(delta["reasoning_content"])
+                if ch.get("finish_reason"):
+                    finish = ch["finish_reason"]
+            # voortgang tijdens het nadenken: elke ~500 tekens een puntje
+            if think:
+                n = sum(map(len, reasoning)) // 500
+                if n > shown:
+                    print("." * (n - shown), end="", flush=True)
+                    shown = n
+    if think and shown:
+        print()
+
     global LAST_RESPONSE
-    LAST_RESPONSE = data  # voor foutopsporing
-    return data["choices"][0]["message"].get("content") or ""
+    LAST_RESPONSE = {
+        "choices": [{"finish_reason": finish,
+                     "message": {"content": "".join(content),
+                                 "reasoning_content": "".join(reasoning)}}],
+        "usage": usage,
+    }
+    return "".join(content)
 
 
 LAST_RESPONSE = None
