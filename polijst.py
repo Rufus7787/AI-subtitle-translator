@@ -20,7 +20,8 @@ import time
 from pathlib import Path
 
 import llm
-from vertaal import layout_problems, to_srt
+from checks import jeu_flags
+from vertaal import MAX_LINES, layout_problems, to_srt
 
 POLISH_PROMPT = """You are the final editor of Dutch film subtitles that were machine-translated from Chinese. For every line you get the Chinese original ("zh", may contain OCR errors), an English subtitle ("en", a shortened helper translation, sometimes missing), and the current Dutch translation ("nl").
 
@@ -30,7 +31,12 @@ Check every line in this order and fix what is wrong:
 3. NAMES: as in the film notes. Never keep the prefix "Ah", "A-" or "A" from 阿 (阿May -> "May").
 4. LENGTH: at most 2 lines and at most 42 characters per line ("\\n" = line break). If a line is marked "too_long", shorten it.
 
-Keep "je"/"u" choices unless clearly wrong for the relationship. Do not add information. Return exactly the same ids in the same order; return a line unchanged only if it is really correct.
+Keep "je"/"u" choices unless clearly wrong for the relationship; one person addressing the same person must stay consistent. Do not add information. Return exactly the same ids in the same order; return a line unchanged only if it is really correct.
+
+For every line also set "twijfel":
+- true if, after your correction, you are still not sure the Dutch is right: the meaning differs from the English line, an idiom or wordplay you could not render well, unclear OCR, or unsure who is speaking to whom (je/u).
+- "reden": a short Dutch reason (max 10 words) when twijfel is true, otherwise "".
+Be honest: it is better to flag a line than to hide a doubt.
 Output only JSON matching the schema."""
 
 
@@ -87,7 +93,7 @@ def main():
         t0 = time.time()
         for attempt in range(1, 4):
             try:
-                result = llm.parse_lines(llm.chat(msgs, args.temp, llm.LINES_SCHEMA),
+                result = llm.parse_review(llm.chat(msgs, args.temp, llm.REVIEW_SCHEMA),
                                          [r["id"] for r in batch])
                 break
             except OSError as e:
@@ -100,7 +106,12 @@ def main():
 
         changes = []
         for r in batch:
-            new = result[r["id"]]
+            new, doubt = result[r["id"]]
+            r["twijfel"] = doubt
+            # harde controle: nooit meer dan MAX_LINES regels per ondertitel
+            if len(new.split("\n")) > MAX_LINES:
+                r["twijfel"] = (doubt + "; " if doubt else "") + "controle maakte >2 regels, geweigerd"
+                new = r["nl"]
             if new != r["nl"]:
                 r.setdefault("nl_ruw", r["nl"])  # eerste versie bewaren
                 changes.append((r["id"], r["nl"], new))
@@ -117,6 +128,25 @@ def main():
                 print(f"     ->  {new.replace(chr(10), ' / ')}")
 
         args.nljson.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # je/u-controle over de hele film (in code, geen AI)
+    jeu = jeu_flags(rows)
+    for r in rows:
+        r["jeu"] = jeu.get(r["id"])
+    args.nljson.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    flagged = [r for r in rows if r.get("nl") and (r.get("twijfel") or r.get("jeu") or r.get("opmaak"))]
+    print(f"\nTe controleren: {len(flagged)} regels "
+          f"(twijfel {sum(1 for r in rows if r.get('twijfel'))}, "
+          f"je/u {len(jeu)}, "
+          f"opmaak {sum(1 for r in rows if r.get('opmaak'))})")
+    if not args.spoilervrij:
+        for r in flagged:
+            why = "; ".join(x for x in [r.get("twijfel"), r.get("jeu"),
+                                        ", ".join(r.get("opmaak") or [])] if x)
+            print(f"\n   {r['id']:>4}  NL: {r['nl'].replace(chr(10), ' / ')}")
+            print(f"         EN: {r.get('en') or '(geen)'}")
+            print(f"         ?   {why}")
 
     srt = args.nljson.with_suffix(".srt")
     srt.write_text(to_srt([r for r in rows if r.get("nl")]), encoding="utf-8")

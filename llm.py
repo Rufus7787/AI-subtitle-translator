@@ -68,3 +68,41 @@ def parse_lines(raw, expected_ids):
     if empty:
         raise ValueError(f"lege regel voor id {empty}")
     return {it["id"]: it["nl"].strip() for it in items}
+
+
+# Schema voor de controleronde: per regel ook twijfel + reden
+REVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "regels": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "nl": {"type": "string"},
+                    "twijfel": {"type": "boolean"},
+                    "reden": {"type": "string"},
+                },
+                "required": ["id", "nl", "twijfel", "reden"],
+            },
+        }
+    },
+    "required": ["regels"],
+}
+
+
+def parse_review(raw, expected_ids):
+    """Geeft {id: (nl, reden_of_None)} of gooit ValueError."""
+    items = json.loads(raw)["regels"]
+    got = [it["id"] for it in items]
+    if got != list(expected_ids):
+        raise ValueError(f"ids kloppen niet ({len(got)} i.p.v. {len(expected_ids)})")
+    out = {}
+    for it in items:
+        nl = it["nl"].strip()
+        if not nl:
+            raise ValueError(f"lege regel voor id {it['id']}")
+        reden = (it.get("reden") or "").strip() or "onzeker"
+        out[it["id"]] = (nl, reden if it.get("twijfel") else None)
+    return out

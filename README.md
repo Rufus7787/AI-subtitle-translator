@@ -78,8 +78,13 @@ Het script slaat na elke batch op en gaat na een onderbreking verder waar het wa
 python polijst.py films\chungking.aligned.nl.json --bible films\chungking.bible.md
 ```
 
-Het model leest alleen het Nederlands en verbetert grammatica en spelling.
-De ruwe vertaling blijft bewaard (`nl_ruw`) voor de review.
+Controleronde: het model legt Nederlands naast Chinees en Engels en verbetert
+betekenis, taal, namen en lengte. De ruwe vertaling blijft bewaard (`nl_ruw`).
+
+Daarna volgt een lijst met regels om zelf na te kijken (naast het Engels):
+- **twijfel**: het model is zelf niet zeker (met reden)
+- **je/u**: mogelijke wisseling tussen "je" en "u" (controle in code, `checks.py`)
+- **opmaak**: meer dan 2 regels of langer dan 42 tekens
 
 ## Licentie
 
