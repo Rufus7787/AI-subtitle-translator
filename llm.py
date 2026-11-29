@@ -30,6 +30,10 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
         "top_k": 40,
         "min_p": 0.05,
     }
+    if think:
+        # Qwen-aanbeveling voor denk-modus; lage temperature geeft herhalingslussen
+        body.update(temperature=max(temperature, 0.6), top_p=0.95, top_k=20,
+                    min_p=0.0, presence_penalty=1.0)
     body["chat_template_kwargs"] = {"enable_thinking": bool(think)}
     if schema and not think:
         body["response_format"] = {
@@ -64,6 +68,13 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
                     reasoning.append(delta["reasoning_content"])
                 if ch.get("finish_reason"):
                     finish = ch["finish_reason"]
+            # vangnet: herhalingslus of eindeloos nadenken -> afbreken
+            if think and reasoning and len(reasoning) % 50 == 0:
+                text = "".join(reasoning)
+                if looks_like_loop(text):
+                    raise ValueError(f"herhalingslus in het denken (na {len(text)} tekens), afgebroken")
+                if len(text) > MAX_THINK_CHARS:
+                    raise ValueError(f"te lang nagedacht (>{MAX_THINK_CHARS} tekens), afgebroken")
             # voortgang tijdens het nadenken: elke ~500 tekens een puntje
             if think:
                 n = sum(map(len, reasoning)) // 500
@@ -84,6 +95,15 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
 
 
 LAST_RESPONSE = None
+MAX_THINK_CHARS = 30000
+
+
+def looks_like_loop(text, tail=150, window=4000, times=4):
+    """True als het laatste stuk tekst zich vaak herhaalt in het recente deel."""
+    if len(text) < window // 2:
+        return False
+    last = text[-tail:]
+    return text[-window:].count(last) >= times
 
 
 def dump_last(path):
