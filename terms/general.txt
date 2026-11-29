@@ -1,0 +1,9 @@
+# General term list: common pitfalls in Chinese films/series.
+# One per line: Chinese = Dutch. Sent with every film (only the terms that
+# occur in the batch). Film-specific terms go in films\<film>.terms.txt.
+失戀 = liefdesverdriet hebben / gedumpt zijn
+失恋 = liefdesverdriet hebben / gedumpt zijn
+伯母 = mevrouw (met "u" aanspreken)
+伯父 = meneer (met "u" aanspreken)
+拜拜 = doei
+分手 = uit elkaar gaan

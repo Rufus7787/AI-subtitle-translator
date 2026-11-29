@@ -1,42 +1,42 @@
 # AI Subtitle Translator
 
-Vertaal filmondertitels met een **lokaal** taalmodel (llama.cpp / llama-server), met context over de film zodat namen, toon en aanspreekvormen (je/u) kloppen.
+Translate film subtitles with a **local** language model (llama.cpp / llama-server), giving the model context about the film so that names, tone and forms of address (Dutch *je*/*u*) come out right.
 
-Eerste doel: een Chinese film vertalen naar het Nederlands, met de **Chinese ondertitels als hoofdbron** en de **Engelse ondertitels als hulp en controle**.
+First target: translating a Chinese film into Dutch, with the **Chinese subtitles as the main source** and the **English subtitles as a helper and check**.
 
-## Pipeline (gepland)
+## Pipeline
 
-| Stap | Script | Status |
+| Step | Script | Status |
 |------|--------|--------|
-| 1. Chinese en Engelse SRT op tijd koppelen | `align.py` | ✅ |
-| 2. "Film bible" maken uit Wikipedia (personages, namen, je/u, woordenlijst) | `bible.py` | ✅ |
-| 3. Vertalen in batches met glijdend contextvenster en JSON-output via llama-server | `vertaal.py` | ✅ |
-| 4. Polijstronde: grammatica en spelling, regellengte | `polijst.py` | ✅ |
-| 5. Review-weergave: Chinees / Engels / Nederlands naast elkaar | – | ⏳ |
+| 1. Pair Chinese and English SRT files by time | `align.py` | ✅ |
+| 2. Make a "film bible" from Wikipedia (characters, names, je/u, glossary) | `bible.py` | ✅ |
+| 3. Translate in batches with a sliding context window and JSON output via llama-server | `translate.py` | ✅ |
+| 4. Polish pass: meaning, grammar and spelling, line length | `polish.py` | ✅ |
+| 5. Review view: Chinese / English / Dutch side by side | – | ⏳ |
 
-## Installatie
+## Installation
 
 ```
 pip install -r requirements.txt
 ```
 
-## Gebruik
+## Usage
 
-### Stap 1: ondertitels koppelen
+### Step 1: pair the subtitles
 
 ```
 python align.py film.zh.srt film.en.srt -o film.aligned.json
 ```
 
-Voor elke Chinese ondertitel worden de Engelse regels gezocht die in tijd overlappen. Chinese bestanden in GBK/GB18030 of Big5 worden automatisch herkend.
+For every Chinese subtitle, the English lines that overlap in time are looked up. Chinese files in GBK/GB18030 or Big5 are detected automatically.
 
-Probeer het met de voorbeeldbestanden:
+Try it with the example files:
 
 ```
 python align.py examples/film.zh.srt examples/film.en.srt
 ```
 
-Uitvoer (ingekort):
+Output (shortened):
 
 ```json
 {
@@ -49,67 +49,81 @@ Uitvoer (ingekort):
 }
 ```
 
-### Stap 2: film bible
+### Step 2: film bible
 
 ```
-python bible.py "Chungking Express" --jaar 1994 -o films\chungking.bible.md --spoilervrij
+python bible.py "Chungking Express" --year 1994 -o films\chungking.bible.md --spoiler-free
 ```
 
-Haalt de Engelse en Chinese Wikipedia op en laat het model er notities van maken:
-personages en hun Nederlandse namen, je/u per relatie, woordenlijst. Met
-`--spoilervrij` wordt de inhoud (met plot) niet getoond.
+Fetches the English and Chinese Wikipedia articles and has the model turn them into notes:
+characters and their names in Dutch subtitles, je/u per relationship, glossary. With
+`--spoiler-free` the contents (which include the plot) are not shown.
 
-### Stap 3: vertalen
+### Step 3: translate
 
-Start eerst de server met `scripts\start-server.bat` (pas de paden bovenin aan).
-
-```
-python vertaal.py film.aligned.json --alleen 60      # test op de eerste 60 regels
-python vertaal.py film.aligned.json --spoilervrij    # hele film, zonder tekst in beeld
-```
-
-**Motor kiezen:** `--engine qwen` (standaard) of `--engine hymt` voor
-[Tencent Hy-MT2](https://huggingface.co/tencent/Hy-MT2-7B), een model dat speciaal
-voor vertalen is gemaakt. Start dan de server met `scripts\start-server.bat hymt`
-(zet `MODEL_HYMT` in `scripts\config.bat`).
-
-**Termenlijst (optioneel, alleen hymt):** `films\chungking.termen.txt` met per regel
-`Chinees = Nederlands`, bijvoorbeeld `山口百惠 = Yamaguchi Momoe`. Wordt automatisch gevonden. Daarnaast gaat altijd `termen/algemeen.txt` mee:
-valkuilen die in elke Chinese film voorkomen (失戀, 伯母, 拜拜…).
-
-Na het vertalen met hymt worden regels met een je/u-wissel naast
-"mevrouw/meneer/u" automatisch opnieuw vertaald met "u".
-
-Met `--bible films\chungking.bible.md` krijgt het model de film bible mee.
-Het script slaat na elke batch op en gaat na een onderbreking verder waar het was.
-`--opnieuw` begint een nieuwe vertaling.
-
-### Stap 4: polijsten
+First start the server with `scripts\start-server.bat` (put your paths in `scripts\config.bat`, see `config.example.bat`).
 
 ```
-python polijst.py films\chungking.aligned.nl.json --bible films\chungking.bible.md
+python translate.py film.aligned.json --limit 60        # test on the first 60 lines
+python translate.py film.aligned.json --spoiler-free    # whole film, no text on screen
 ```
 
-Controleronde: het model legt Nederlands naast Chinees en Engels en verbetert
-betekenis, taal, namen en lengte. De ruwe vertaling blijft bewaard (`nl_ruw`).
+**Choosing an engine:** `--engine qwen` (default) or `--engine hymt` for
+[Tencent Hy-MT2](https://huggingface.co/tencent/Hy-MT2-7B), a model built specifically
+for translation. Start the server with `scripts\start-server.bat hymt`
+(set `MODEL_HYMT` in `scripts\config.bat`).
 
-Met `--denk` denkt het model eerst na voordat het corrigeert (trager).
+**Term list (optional, hymt only):** `films\chungking.terms.txt` with one
+`Chinese = Dutch` per line, for example `山口百惠 = Yamaguchi Momoe`. It is found automatically.
+`terms/general.txt` is always included as well: pitfalls that occur in every Chinese film (失戀, 伯母, 拜拜…).
 
-Daarna volgt een lijst met regels om zelf na te kijken (naast het Engels):
-- **twijfel**: het model is zelf niet zeker (met reden)
-- **spelling**: woorden die niet in het Nederlandse woordenboek staan (`pyspellchecker`)
-- **je/u**: mogelijke wisseling tussen "je" en "u" (controle in code, `checks.py`)
-- **opmaak**: meer dan 2 regels of langer dan 42 tekens
+After translating with hymt, lines that switch to "je" next to
+"mevrouw/meneer/u" are automatically translated again with "u".
 
-### Alleen controleren (zonder AI)
+With `--bible films\chungking.bible.md` the model gets the film bible (a `<film>.bible.md`
+next to the input file is found automatically).
+The script saves after every batch and continues where it left off after an interruption.
+`--restart` starts a new translation.
+
+### Step 4: polish
 
 ```
-python controleer.py films\chungking.aligned.nl.json
+python polish.py films\chungking.aligned.nl.json --bible films\chungking.bible.md
 ```
 
-Spelling, je/u-wissels, namen die niet in de Engelse ondertitel staan en
-regellengte. Je krijgt een lijst om zelf naast het Engels na te kijken.
+Review pass: the model puts the Dutch next to the Chinese and English and fixes
+meaning, language, names and length. The raw translation is kept (`nl_raw`).
 
-## Licentie
+With `--think` the model thinks first before correcting (slower).
+
+Afterwards you get a list of lines to check yourself (next to the English):
+- **doubt**: the model itself is not sure (with a reason)
+- **spelling**: words that are not in the Dutch dictionary (`pyspellchecker`)
+- **je/u**: a possible switch between "je" and "u" (checked in code, `checks.py`)
+- **layout**: more than 2 lines or longer than 42 characters
+
+### Checks only (no AI)
+
+```
+python check.py films\chungking.aligned.nl.json
+```
+
+Spelling, je/u switches, names that are not in the English subtitle, and
+line length. You get a list to review yourself next to the English.
+
+## Roadmap
+
+The goal is an app that works for any film, not just Chinese ones:
+
+1. **General engine**: one source subtitle is enough (usually English), a second language is optional; input step for SRT/ASS/VTT and subtitles embedded in MKV files; cleanup of messy subtitles.
+2. **Automatic film recognition**: file name → TMDb → Wikipedia → film bible.
+3. **Quality**: test set built from manually corrected translations, to compare prompts and models.
+4. **GUI**: local web interface with a side-by-side review view and a spoiler-free mode.
+5. **Easy setup**: detect llama-server / Ollama / LM Studio, model advice based on your GPU, a single Windows download.
+6. **Whisper**: transcribe the audio for films without any subtitles.
+
+Dutch first; the language rules (je/u, line length) are meant to become a per-language profile.
+
+## License
 
 MIT

@@ -3,13 +3,13 @@ __pycache__/
 .venv/
 venv/
 
-# Gegenereerde bestanden
+# Generated files
 *.aligned.json
 output/
 
-# Echte filmondertitels niet meecommitten (alleen de voorbeelden)
+# Don't commit real film subtitles (only the examples)
 *.srt
 !examples/*.srt
 
-# Eigen paden/instellingen
+# Your own paths/settings
 scripts/config.bat

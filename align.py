@@ -1,14 +1,14 @@
 """
-align.py - Koppel Chinese en Engelse ondertitels op basis van tijdcodes.
+align.py - Pair Chinese and English subtitles based on their timecodes.
 
-Gebruik:
+Usage:
     python align.py film.zh.srt film.en.srt -o film.aligned.json
 
-Voor elke Chinese ondertitel zoekt het script de Engelse ondertitel(s)
-die in tijd overlappen. Het resultaat is een JSON-bestand dat de
-vertaalstap straks als invoer gebruikt.
+For every Chinese subtitle the script finds the English subtitle(s) that
+overlap in time. The result is a JSON file that the translation step
+uses as input.
 
-Vereist:  pip install srt
+Requires:  pip install srt
 """
 
 import argparse
@@ -19,8 +19,8 @@ from pathlib import Path
 
 import srt
 
-# Chinese SRT's zijn vaak niet in UTF-8 opgeslagen maar in GBK/GB18030
-# (vereenvoudigd) of Big5 (traditioneel). We proberen ze op volgorde.
+# Chinese SRTs are often not saved as UTF-8 but as GBK/GB18030
+# (simplified) or Big5 (traditional). We try them in order.
 ENCODINGS = ["utf-8-sig", "utf-16", "gb18030", "big5"]
 
 
@@ -28,12 +28,12 @@ TAG_RE = re.compile(r"<[^>]+>|\{\\[^}]*\}")  # <i>, <font ...>, {\\an2}
 
 
 def clean(text: str) -> str:
-    """Verwijder opmaak-tags en zet regels achter elkaar."""
+    """Remove formatting tags and join the lines."""
     return " ".join(TAG_RE.sub("", text).split())
 
 
 def is_italic(text: str) -> bool:
-    """Cursief betekent in ondertitels meestal voice-over / gedachten."""
+    """In subtitles, italics usually mean voice-over / thoughts."""
     return "<i>" in text.lower()
 
 
@@ -44,15 +44,15 @@ def read_srt(path: Path) -> list[srt.Subtitle]:
             text = raw.decode(enc)
             subs = list(srt.parse(text))
             if subs:
-                print(f"  {path.name}: {len(subs)} regels gelezen ({enc})")
+                print(f"  {path.name}: {len(subs)} lines read ({enc})")
                 return subs
         except (UnicodeDecodeError, srt.SRTParseError):
             continue
-    raise ValueError(f"Kon {path} niet lezen met encodings {ENCODINGS}")
+    raise ValueError(f"Could not read {path} with encodings {ENCODINGS}")
 
 
 def overlap(a: srt.Subtitle, b: srt.Subtitle) -> timedelta:
-    """Hoeveel tijd twee ondertitels tegelijk op het scherm staan."""
+    """How long two subtitles are on screen at the same time."""
     start = max(a.start, b.start)
     end = min(a.end, b.end)
     return max(end - start, timedelta(0))
@@ -60,16 +60,16 @@ def overlap(a: srt.Subtitle, b: srt.Subtitle) -> timedelta:
 
 def align(zh_subs, en_subs, min_overlap_ratio=0.3):
     """
-    Koppel elke Chinese regel aan overlappende Engelse regels.
+    Pair every Chinese line with overlapping English lines.
 
-    Een Engelse regel telt mee als de overlap minstens `min_overlap_ratio`
-    is van de duur van de kortste van de twee. Zo voorkom je dat een
-    Engelse regel die net 0,1 s overlapt aan de verkeerde zin hangt.
+    An English line counts if the overlap is at least `min_overlap_ratio`
+    of the duration of the shorter of the two. This prevents an English
+    line that overlaps by just 0.1 s from being attached to the wrong sentence.
     """
     result = []
-    j = 0  # startpunt in de Engelse lijst (beide lijsten zijn gesorteerd)
+    j = 0  # starting point in the English list (both lists are sorted)
     for zh in zh_subs:
-        # sla Engelse regels over die al ruim voorbij zijn
+        # skip English lines that are already well past
         while j < len(en_subs) and en_subs[j].end < zh.start:
             j += 1
 
@@ -90,20 +90,20 @@ def align(zh_subs, en_subs, min_overlap_ratio=0.3):
             "zh": zh.content.strip(),
             "en": " ".join(clean(m.content) for m in matches),
             "en_ids": [m.index for m in matches],
-            # voice-over als de Engelse regel(s) cursief zijn
+            # voice-over if the English line(s) are in italics
             "voiceover": bool(matches) and all(is_italic(m.content) for m in matches),
         })
     return result
 
 
 def main():
-    p = argparse.ArgumentParser(description="Koppel Chinese en Engelse SRT op tijd.")
-    p.add_argument("zh", type=Path, help="Chinese .srt (hoofdbron)")
-    p.add_argument("en", type=Path, help="Engelse .srt (hulp/controle)")
-    p.add_argument("-o", "--output", type=Path, help="uitvoer .json")
+    p = argparse.ArgumentParser(description="Pair Chinese and English SRT files by time.")
+    p.add_argument("zh", type=Path, help="Chinese .srt (main source)")
+    p.add_argument("en", type=Path, help="English .srt (helper/check)")
+    p.add_argument("-o", "--output", type=Path, help="output .json")
     args = p.parse_args()
 
-    print("Inlezen...")
+    print("Reading...")
     zh_subs = sorted(read_srt(args.zh), key=lambda s: s.start)
     en_subs = sorted(read_srt(args.en), key=lambda s: s.start)
 
@@ -114,11 +114,11 @@ def main():
 
     no_en = [a for a in aligned if not a["en"]]
     used_en = {i for a in aligned for i in a["en_ids"]}
-    print(f"\nKlaar: {len(aligned)} regels -> {out}")
-    print(f"  Chinese regels zonder Engelse match: {len(no_en)}")
-    print(f"  Engelse regels nergens gebruikt:     {len(en_subs) - len(used_en)}")
+    print(f"\nDone: {len(aligned)} lines -> {out}")
+    print(f"  Chinese lines without English match: {len(no_en)}")
+    print(f"  English lines not used anywhere:     {len(en_subs) - len(used_en)}")
     if no_en:
-        print("  Eerste paar zonder match:")
+        print("  First few without a match:")
         for a in no_en[:5]:
             print(f"    #{a['id']} {a['start']}  {a['zh']}")
 

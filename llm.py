@@ -1,9 +1,12 @@
 """
-llm.py - Gedeelde code om met llama-server te praten.
+llm.py - Shared code for talking to llama-server (or any OpenAI-compatible
+server), plus the shared JSON schemas and file helpers.
 """
 
 import json
+import re
 import urllib.request
+from pathlib import Path
 
 SERVER = "http://localhost:8080/v1/chat/completions"
 
@@ -14,15 +17,15 @@ def set_server(url):
 
 
 def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False, sampling=None):
-    """Stuur een chat naar llama-server en geef de tekst van het antwoord terug.
+    """Send a chat to llama-server and return the text of the answer.
 
-    Met `schema` (een JSON-schema) dwingt llama-server af dat het antwoord
-    precies die JSON-vorm heeft.
+    With `schema` (a JSON schema) llama-server forces the answer to have
+    exactly that JSON shape.
 
-    `think` = False (niet nadenken), of een niveau: "low", "medium", "xhigh"
-    (Qwen3.8; xhigh is de standaard van het model maar vaak te zwaar). Het schema wordt
-    dan niet afgedwongen (dat botst met het denkblok); gebruik extract_json()
-    om de JSON uit het antwoord te halen.
+    `think` = False (no thinking), or a level: "low", "medium", "xhigh"
+    (Qwen3.8; xhigh is the model's default but often too heavy). The schema
+    is not enforced in that case (it clashes with the thinking block); use
+    extract_json() to get the JSON out of the answer.
     """
     body = {
         "messages": messages,
@@ -31,10 +34,10 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False, samp
         "top_k": 40,
         "min_p": 0.05,
     }
-    if sampling:  # eigen instellingen van een model (bijv. Hy-MT2) gaan voor
+    if sampling:  # a model's own settings (e.g. Hy-MT2) take precedence
         body.update(sampling)
     if think:
-        # Qwen-aanbeveling voor denk-modus; lage temperature geeft herhalingslussen
+        # Qwen recommendation for thinking mode; low temperature causes repetition loops
         body.update(temperature=max(temperature, 0.6), top_p=0.95, top_k=20,
                     min_p=0.0, presence_penalty=1.0)
     kwargs = {"enable_thinking": bool(think)}
@@ -44,9 +47,9 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False, samp
     if schema and not think:
         body["response_format"] = {
             "type": "json_schema",
-            "json_schema": {"name": "antwoord", "schema": schema},
+            "json_schema": {"name": "answer", "schema": schema},
         }
-    body["stream"] = True  # in stukjes: Ctrl+C werkt en de server stopt dan ook
+    body["stream"] = True  # streamed: Ctrl+C works and the server stops too
     req = urllib.request.Request(
         SERVER,
         data=json.dumps(body).encode("utf-8"),
@@ -74,14 +77,14 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False, samp
                     reasoning.append(delta["reasoning_content"])
                 if ch.get("finish_reason"):
                     finish = ch["finish_reason"]
-            # vangnet: herhalingslus of eindeloos nadenken -> afbreken
+            # safety net: repetition loop or endless thinking -> abort
             if think and reasoning and len(reasoning) % 50 == 0:
                 text = "".join(reasoning)
                 if looks_like_loop(text):
-                    raise ValueError(f"herhalingslus in het denken (na {len(text)} tekens), afgebroken")
+                    raise ValueError(f"repetition loop while thinking (after {len(text)} chars), aborted")
                 if len(text) > MAX_THINK_CHARS:
-                    raise ValueError(f"te lang nagedacht (>{MAX_THINK_CHARS} tekens), afgebroken")
-            # voortgang tijdens het nadenken: elke ~500 tekens een puntje
+                    raise ValueError(f"thought too long (>{MAX_THINK_CHARS} chars), aborted")
+            # progress while thinking: one dot per ~500 characters
             if think:
                 n = sum(map(len, reasoning)) // 500
                 if n > shown:
@@ -105,7 +108,7 @@ MAX_THINK_CHARS = 30000
 
 
 def looks_like_loop(text, tail=150, window=4000, times=4):
-    """True als het laatste stuk tekst zich vaak herhaalt in het recente deel."""
+    """True if the last bit of text repeats often in the recent part."""
     if len(text) < window // 2:
         return False
     last = text[-tail:]
@@ -113,36 +116,36 @@ def looks_like_loop(text, tail=150, window=4000, times=4):
 
 
 def dump_last(path):
-    """Schrijf het laatste ruwe serverantwoord weg en geef een korte diagnose."""
+    """Write the last raw server response to a file and return a short diagnosis."""
     if LAST_RESPONSE is None:
-        return "geen antwoord ontvangen"
+        return "no response received"
     with open(path, "w", encoding="utf-8") as f:
         json.dump(LAST_RESPONSE, f, ensure_ascii=False, indent=2)
     choice = LAST_RESPONSE["choices"][0]
     msg = choice.get("message", {})
     usage = LAST_RESPONSE.get("usage", {})
     return (f"finish_reason={choice.get('finish_reason')}, "
-            f"denktekst={len(msg.get('reasoning_content') or '')} tekens, "
-            f"antwoord={len(msg.get('content') or '')} tekens, "
+            f"thinking={len(msg.get('reasoning_content') or '')} chars, "
+            f"answer={len(msg.get('content') or '')} chars, "
             f"tokens={usage.get('total_tokens')}")
 
 
 def extract_json(text):
-    """Haal het JSON-object uit een antwoord (ook als er tekst omheen staat)."""
+    """Get the JSON object out of an answer (also when there is text around it)."""
     text = text.strip()
-    if "</think>" in text:  # voor het geval de server het denkblok niet apart zet
+    if "</think>" in text:  # in case the server doesn't separate the thinking block
         text = text.split("</think>", 1)[1]
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end == -1:
-        raise ValueError("geen JSON in het antwoord")
+        raise ValueError("no JSON in the answer")
     return text[start:end + 1]
 
 
-# Schema dat zowel vertaal.py als polijst.py gebruikt: lijst van {id, nl}
+# Schema used by translate.py: list of {id, nl}
 LINES_SCHEMA = {
     "type": "object",
     "properties": {
-        "vertalingen": {
+        "translations": {
             "type": "array",
             "items": {
                 "type": "object",
@@ -151,63 +154,90 @@ LINES_SCHEMA = {
             },
         }
     },
-    "required": ["vertalingen"],
+    "required": ["translations"],
 }
 
 
 def parse_lines(raw, expected_ids):
-    """Controleer een {vertalingen: [...]} antwoord. Geeft {id: nl} of gooit ValueError."""
-    items = json.loads(raw)["vertalingen"]
+    """Check a {translations: [...]} answer. Returns {id: nl} or raises ValueError."""
+    items = json.loads(raw)["translations"]
     got = [it["id"] for it in items]
     if got != list(expected_ids):
-        raise ValueError(f"ids kloppen niet ({len(got)} i.p.v. {len(expected_ids)})")
+        raise ValueError(f"ids don't match ({len(got)} instead of {len(expected_ids)})")
     empty = [it["id"] for it in items if not it["nl"].strip()]
     if empty:
-        raise ValueError(f"lege regel voor id {empty}")
+        raise ValueError(f"empty line for id {empty}")
     return {it["id"]: it["nl"].strip() for it in items}
 
 
-# Schema voor de controleronde: per regel ook twijfel + reden
+# Schema for the review pass (polish.py): per line also doubt + reason
 REVIEW_SCHEMA = {
     "type": "object",
     "properties": {
-        "regels": {
+        "lines": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
                     "id": {"type": "integer"},
                     "nl": {"type": "string"},
-                    "twijfel": {"type": "boolean"},
-                    "reden": {"type": "string"},
+                    "doubt": {"type": "boolean"},
+                    "reason": {"type": "string"},
                 },
-                "required": ["id", "nl", "twijfel", "reden"],
+                "required": ["id", "nl", "doubt", "reason"],
             },
         }
     },
-    "required": ["regels"],
+    "required": ["lines"],
 }
 
 
 def parse_review(raw, expected_ids):
-    """Geeft {id: (nl, reden_of_None)} of gooit ValueError."""
-    items = json.loads(raw)["regels"]
+    """Returns {id: (nl, reason_or_None)} or raises ValueError."""
+    items = json.loads(raw)["lines"]
     got = [it["id"] for it in items]
     if got != list(expected_ids):
-        raise ValueError(f"ids kloppen niet ({len(got)} i.p.v. {len(expected_ids)})")
+        raise ValueError(f"ids don't match ({len(got)} instead of {len(expected_ids)})")
     out = {}
     for it in items:
         nl = it["nl"].strip()
         if not nl:
-            raise ValueError(f"lege regel voor id {it['id']}")
-        reden = (it.get("reden") or "").strip() or "onzeker"
-        out[it["id"]] = (nl, reden if it.get("twijfel") else None)
+            raise ValueError(f"empty line for id {it['id']}")
+        reason = (it.get("reason") or "").strip() or "unsure"
+        out[it["id"]] = (nl, reason if it.get("doubt") else None)
     return out
 
 
+# ---------------------------------------------------------------- files
+
+# Field names used before the code base switched to English.
+# Old files are converted when they are read, so nothing breaks.
+OLD_KEYS = {
+    "opmaak": "layout",
+    "jeu": "formality",
+    "naam": "names",
+    "twijfel": "doubt",
+    "gepolijst": "polished",
+    "nl_ruw": "nl_raw",
+}
+
+
+def load_rows(path):
+    """Read a .json file with subtitle rows (from align.py / translate.py)."""
+    rows = json.loads(Path(path).read_text(encoding="utf-8"))
+    for r in rows:
+        for old, new in OLD_KEYS.items():
+            if old in r:
+                r.setdefault(new, r.pop(old))
+    return rows
+
+
+def save_rows(path, rows):
+    Path(path).write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def find_bible(path):
-    """Zoek automatisch <film>.bible.md naast film.aligned(.nl).json."""
-    from pathlib import Path
+    """Automatically find <film>.bible.md next to film.aligned(.nl).json."""
     path = Path(path)
     name = path.name
     for suffix in (".aligned.nl.json", ".aligned.json", ".nl.json", ".json"):
@@ -215,3 +245,25 @@ def find_bible(path):
             candidate = path.with_name(name[: -len(suffix)] + ".bible.md")
             return candidate if candidate.exists() else None
     return None
+
+
+def bible_sections(bible, wanted):
+    """Keep only the bible sections whose heading starts with one of `wanted`.
+
+    Accepts both the English headings and the Dutch ones used by older
+    bibles (Personages, Aanspreekvormen, Woordenlijst, Korte inhoud).
+    """
+    aliases = {
+        "characters": ("characters", "personages"),
+        "forms of address": ("forms of address", "aanspreekvormen"),
+        "glossary": ("glossary", "woordenlijst"),
+        "synopsis": ("synopsis", "korte inhoud"),
+        "film": ("film",),
+    }
+    prefixes = tuple(p for w in wanted for p in aliases.get(w, (w,)))
+    keep = []
+    for section in re.split(r"(?m)^## ", bible or ""):
+        head = section.split("\n", 1)[0].strip().lower()
+        if head.startswith(prefixes):
+            keep.append("## " + section.strip())
+    return "\n\n".join(keep)

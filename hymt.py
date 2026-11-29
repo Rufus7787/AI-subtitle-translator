@@ -1,11 +1,10 @@
 """
-hymt.py - Vertaalmotor voor Tencent Hy-MT2 (gespecialiseerd vertaalmodel).
+hymt.py - Translation engine for Tencent Hy-MT2 (a dedicated translation model).
 
-Hy-MT2 werkt met eenvoudige, vaste opdrachtsjablonen in plaats van een
-systeemprompt en JSON. We sturen een batch ondertitels gescheiden door
-SEP, met de achtergrond uit de film bible erbij, en splitsen het antwoord
-weer. Klopt het aantal stukken niet, dan vertalen we die batch regel voor
-regel.
+Hy-MT2 works with simple, fixed prompt templates instead of a system
+prompt and JSON. We send a batch of subtitles separated by SEP, with the
+background from the film bible, and split the answer again. If the number
+of pieces doesn't match, we translate that batch line by line.
 """
 
 import re
@@ -14,25 +13,20 @@ import llm
 
 SEP = "<sep>"
 
-# aanbevolen instellingen uit de modelkaart (Hy-MT2-7B)
+# recommended settings from the model card (Hy-MT2-7B)
 SAMPLING = {"temperature": 0.7, "top_p": 0.6, "top_k": 20, "min_p": 0.0,
-            "repeat_penalty": 1.05, "max_tokens": 4096}  # max_tokens: vangnet als het model niet stopt
+            "repeat_penalty": 1.05, "max_tokens": 4096}  # max_tokens: safety net if the model doesn't stop
 
 MAX_CHARS_PER_LINE = 42
 
 
 def background_from_bible(bible):
-    """Alleen personages, aanspreekvormen en woordenlijst (geen plot)."""
-    keep = []
-    for section in re.split(r"(?m)^## ", bible or ""):
-        head = section.split("\n", 1)[0].strip().lower()
-        if head.startswith(("film", "personages", "aanspreekvormen", "woordenlijst")):
-            keep.append("## " + section.strip())
-    return "\n\n".join(keep)
+    """Only film, characters, forms of address and glossary (no plot)."""
+    return llm.bible_sections(bible, ("film", "characters", "forms of address", "glossary"))
 
 
 def _segment(row):
-    """Ondertitel -> één regel tekst voor het model."""
+    """Subtitle -> one line of text for the model."""
     return " ".join(row["zh"].split("\n"))
 
 
@@ -41,7 +35,7 @@ STYLE = ("The style must strictly conform to concise film subtitles: short, natu
 
 
 def load_terms(path):
-    """Termenlijst: per regel 'Chinees = Nederlands'. Regels met # zijn commentaar."""
+    """Term list: one 'Chinese = Dutch' per line. Lines starting with # are comments."""
     terms = []
     if path and path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
@@ -58,7 +52,7 @@ def _prompt(segments, background, terms=()):
     if background:
         parts.append("Background information:\n" + background)
     text = "\n".join(segments)
-    used = [(zh, nl) for zh, nl in terms if zh in text]  # alleen termen die voorkomen
+    used = [(zh, nl) for zh, nl in terms if zh in text]  # only terms that occur in the text
     if used:
         parts.append("Reference the following translations:\n"
                      + "\n".join(f"{zh} translates to {nl}" for zh, nl in used))
@@ -81,8 +75,8 @@ def _prompt(segments, background, terms=()):
 
 
 def break_lines(text, max_chars=MAX_CHARS_PER_LINE):
-    """Zet een ondertitel op maximaal 2 regels, afgebroken op een spatie
-    zo dicht mogelijk bij het midden."""
+    """Put a subtitle on at most 2 lines, broken at the space closest to
+    the middle."""
     text = " ".join(text.split())
     if len(text) <= max_chars:
         return text
@@ -96,10 +90,10 @@ def break_lines(text, max_chars=MAX_CHARS_PER_LINE):
 
 def _finish(row, nl):
     nl = nl.strip().strip('"').strip()
-    # 阿 + naam: "Ah Wu" / "A-May" -> "Wu" / "May" (alleen als het Chinees 阿 bevat)
+    # 阿 + name: "Ah Wu" / "A-May" -> "Wu" / "May" (only if the Chinese contains 阿)
     if "阿" in row["zh"]:
         nl = re.sub(r"\bA(?:h|-)\s?(?=[A-Z])", "", nl)
-    # tweespraak: "- vraag - antwoord" weer op twee regels
+    # two speakers: "- question - answer" back on two lines
     if row["zh"].lstrip().startswith("-"):
         parts = [p.strip() for p in re.split(r"(?:^|\s)-\s+", nl) if p.strip()]
         if len(parts) >= 2:
@@ -108,7 +102,7 @@ def _finish(row, nl):
 
 
 def translate(batch, bible="", terms=(), log=print, temperature=None):
-    """Vertaal een lijst rijen. Geeft {id: nl}."""
+    """Translate a list of rows. Returns {id: nl}."""
     sampling = dict(SAMPLING, **({"temperature": temperature} if temperature is not None else {}))
     background = background_from_bible(bible)
     segments = [_segment(r) for r in batch]
@@ -119,7 +113,7 @@ def translate(batch, bible="", terms=(), log=print, temperature=None):
     if len(pieces) == len(batch) and all(pieces):
         return {r["id"]: _finish(r, p) for r, p in zip(batch, pieces)}
 
-    log(f"  {len(pieces)} stukken i.p.v. {len(batch)}: regel voor regel opnieuw")
+    log(f"  {len(pieces)} pieces instead of {len(batch)}: retrying line by line")
     out = {}
     for r, seg in zip(batch, segments):
         raw = llm.chat([{"role": "user", "content": _prompt([seg], background, terms)}],
@@ -134,10 +128,10 @@ FORMAL_HINT = re.compile(r"\b(u|uw|alstublieft|mevrouw|meneer)\b", re.I)
 
 
 def fix_formality(rows, bible="", terms=(), window=3, log=print, temperature=None):
-    """Vertaal regels met een je/u-melding opnieuw met "u", als de regel of
-    een buurregel (zelfde gesprek) formeel is. Geeft het aantal gerepareerde regels."""
-    from checks import jeu_flags
-    flags = jeu_flags(rows)
+    """Translate lines with a je/u flag again with "u", if the line or a
+    neighbouring line (same conversation) is formal. Returns the number of repaired lines."""
+    from checks import formality_flags
+    flags = formality_flags(rows)
     if not flags:
         return 0
     background = background_from_bible(bible)
@@ -153,7 +147,7 @@ def fix_formality(rows, bible="", terms=(), window=3, log=print, temperature=Non
         prompt = _prompt([_segment(r)], background, terms) + "\n\nAdditional requirement: " + FORMAL_TASK
         new = _finish(r, llm.chat([{"role": "user", "content": prompt}], sampling=sampling).replace(SEP, " "))
         if new and new != r["nl"]:
-            r.setdefault("nl_ruw", r["nl"])
+            r.setdefault("nl_raw", r["nl"])
             if log:
                 log(f"   {rid:>4}  {r['nl'].replace(chr(10), ' / ')}\n     ->  {new.replace(chr(10), ' / ')}")
             r["nl"] = new

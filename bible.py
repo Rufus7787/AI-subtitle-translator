@@ -1,19 +1,19 @@
 """
-bible.py - Maak een "film bible": achtergrondinfo die Qwen bij het vertalen
-meekrijgt (personages, namen, aanspreekvormen, toon, woordenlijst).
+bible.py - Make a "film bible": background info the model gets while
+translating (characters, names, forms of address, tone, glossary).
 
-Gebruik:
-    python bible.py "Chungking Express" --jaar 1994 -o films\\chungking.bible.md
-    python bible.py "Chungking Express" --jaar 1994 -o films\\chungking.bible.md --spoilervrij
+Usage:
+    python bible.py "Chungking Express" --year 1994 -o films\\chungking.bible.md
+    python bible.py "Chungking Express" --year 1994 -o films\\chungking.bible.md --spoiler-free
 
-Bronnen:
-    - Engelse Wikipedia (plot, cast)
-    - Chinese Wikipedia (Chinese namen van personages), via de taallink
-    - optioneel: --extra notities.txt met je eigen aanwijzingen
-    - optioneel: --wiki-bestand tekst.txt als je de achtergrond zelf aanlevert
+Sources:
+    - English Wikipedia (plot, cast)
+    - Chinese Wikipedia (Chinese character names), via the language link
+    - optional: --extra notes.txt with your own instructions
+    - optional: --wiki-file text.txt if you supply the background yourself
 
-Spoilervrij: de bible bevat de plot en dus spoilers. Met --spoilervrij
-wordt er niets van de inhoud getoond; het bestand wordt alleen opgeslagen.
+Spoiler-free: the bible contains the plot and therefore spoilers. With
+--spoiler-free nothing of the contents is shown; the file is only saved.
 """
 
 import argparse
@@ -26,7 +26,7 @@ from pathlib import Path
 import llm
 
 USER_AGENT = "AI-subtitle-translator/0.1 (https://github.com/Rufus7787/AI-subtitle-translator)"
-MAX_WIKI_CHARS = 8000  # per artikel, zodat het in de context past
+MAX_WIKI_CHARS = 8000  # per article, so it fits in the context
 
 
 # ---------------------------------------------------------------- wikipedia
@@ -40,12 +40,12 @@ def wiki_api(lang, **params):
 
 
 def find_article(title, year):
-    """Zoek het Engelse Wikipedia-artikel over de film."""
+    """Find the English Wikipedia article about the film."""
     query = f"{title} {year} film" if year else f"{title} film"
     res = wiki_api("en", action="query", list="search", srsearch=query, srlimit=5)
     hits = res["query"]["search"]
     if not hits:
-        raise LookupError(f"Geen Wikipedia-artikel gevonden voor '{query}'")
+        raise LookupError(f"No Wikipedia article found for '{query}'")
     return hits[0]["title"]
 
 
@@ -75,22 +75,22 @@ def fetch_background(title, year):
 
 # ---------------------------------------------------------------- bible
 
-BIBLE_PROMPT = """You prepare reference notes for a subtitle translator who will translate the Chinese subtitles of this film into Dutch. Write the notes in Dutch, in Markdown, using exactly these sections:
+BIBLE_PROMPT = """You prepare reference notes for a subtitle translator who will translate the Chinese subtitles of this film into Dutch. Write the notes in English, in Markdown, using exactly these sections:
 
 ## Film
 Title, year, director, original spoken language(s), genre and tone in 2-3 sentences.
 
-## Personages
+## Characters
 One bullet per character: the name to USE in Dutch subtitles, then the Chinese name(s) and nicknames as they may appear in Chinese subtitles, gender, and a short role description.
 Name rules: Chinese subtitles often write nicknames as 阿 + name (阿武, 阿May). In Dutch, drop the 阿 and use the name as Western audiences know it (e.g. the English subtitle / English Wikipedia form). Badge numbers or nicknames that are used as names stay as they are.
 
-## Aanspreekvormen
+## Forms of address
 For the important relationships: whether characters address each other with "je" or "u" in Dutch, and how to translate family/kinship terms (e.g. 伯母/伯父 for a partner's parents → "mevrouw"/"meneer", not "tante"/"oom").
 
-## Woordenlijst
+## Glossary
 Recurring terms, places, songs, slogans, brands, wordplay, with the Dutch rendering to use consistently.
 
-## Korte inhoud
+## Synopsis
 At most 8 sentences, only what helps understand who is who and the mood.
 
 Be factual: only use what is in the sources. If something is unknown, leave it out."""
@@ -107,44 +107,44 @@ def make_bible(background, extra, temperature):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Maak een film bible voor de vertaler.")
-    p.add_argument("titel", help='filmtitel, bijv. "Chungking Express"')
-    p.add_argument("--jaar", help="jaartal, helpt de juiste film te vinden")
-    p.add_argument("-o", "--output", type=Path, required=True, help="uitvoer .md")
-    p.add_argument("--extra", type=Path, help="tekstbestand met eigen aanwijzingen")
-    p.add_argument("--wiki-bestand", type=Path, help="achtergrondtekst zelf aanleveren i.p.v. Wikipedia")
+    p = argparse.ArgumentParser(description="Make a film bible for the translator.")
+    p.add_argument("title", help='film title, e.g. "Chungking Express"')
+    p.add_argument("--year", help="release year, helps find the right film")
+    p.add_argument("-o", "--output", type=Path, required=True, help="output .md")
+    p.add_argument("--extra", type=Path, help="text file with your own instructions")
+    p.add_argument("--wiki-file", type=Path, help="supply the background text yourself instead of Wikipedia")
     p.add_argument("--temp", type=float, default=0.3)
-    p.add_argument("--spoilervrij", action="store_true", help="toon niets van de inhoud")
+    p.add_argument("--spoiler-free", action="store_true", help="don't show any of the contents")
     p.add_argument("--server", default=llm.SERVER)
     args = p.parse_args()
     llm.set_server(args.server)
 
-    print("Achtergrond ophalen...")
-    if args.wiki_bestand:
-        background = args.wiki_bestand.read_text(encoding="utf-8")
+    print("Fetching background...")
+    if args.wiki_file:
+        background = args.wiki_file.read_text(encoding="utf-8")
     else:
         try:
-            background = fetch_background(args.titel, args.jaar)
+            background = fetch_background(args.title, args.year)
         except Exception as e:
-            sys.exit(f"Wikipedia ophalen mislukt: {e}\n"
-                     f"Tip: sla de tekst zelf op en gebruik --wiki-bestand.")
+            sys.exit(f"Fetching Wikipedia failed: {e}\n"
+                     f"Tip: save the text yourself and use --wiki-file.")
 
     extra = args.extra.read_text(encoding="utf-8") if args.extra else ""
 
-    print("Qwen schrijft de film bible (kan een minuut duren)...")
+    print("The model is writing the film bible (may take a minute)...")
     try:
         bible = make_bible(background, extra, args.temp)
     except OSError as e:
-        sys.exit(f"Kan llama-server niet bereiken: {e}\nDraait scripts\\start-server.bat?")
+        sys.exit(f"Can't reach llama-server: {e}\nIs scripts\\start-server.bat running?")
 
     args.output.write_text(bible + "\n", encoding="utf-8")
 
-    if args.spoilervrij:
-        print(f"\nKlaar: {args.output} ({len(bible)} tekens, inhoud verborgen)")
+    if args.spoiler_free:
+        print(f"\nDone: {args.output} ({len(bible)} chars, contents hidden)")
     else:
         print("\n" + bible)
-        print(f"\nKlaar: {args.output}")
-    print("Gebruik: python vertaal.py <film>.aligned.json --bible", args.output)
+        print(f"\nDone: {args.output}")
+    print("Usage: python translate.py <film>.aligned.json --bible", args.output)
 
 
 if __name__ == "__main__":

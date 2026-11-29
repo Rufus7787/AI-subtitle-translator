@@ -1,21 +1,21 @@
 """
-vertaal.py - Vertaal gekoppelde ondertitels (uit align.py) naar het Nederlands
-met een lokaal model via llama-server.
+translate.py - Translate aligned subtitles (from align.py) into Dutch with
+a local model via llama-server.
 
-Gebruik:
-    python vertaal.py film.aligned.json
-    python vertaal.py film.aligned.json --bible film.bible.md
-    python vertaal.py film.aligned.json --alleen 60          # test: eerste 60 regels
-    python vertaal.py film.aligned.json --spoilervrij         # toon geen tekst, alleen voortgang
+Usage:
+    python translate.py film.aligned.json
+    python translate.py film.aligned.json --bible film.bible.md
+    python translate.py film.aligned.json --limit 60          # test: first 60 lines
+    python translate.py film.aligned.json --spoiler-free      # no text on screen, only progress
 
-Resultaat:
-    film.aligned.nl.json   alle regels met "nl" erbij (ook voor de review)
-    film.aligned.nl.srt    Nederlandse ondertitels met de Chinese tijdcodes
+Output:
+    film.aligned.nl.json   all rows with "nl" added (also used for review)
+    film.aligned.nl.srt    Dutch subtitles with the timecodes of the source
 
-Het script slaat na elke batch op. Breek je het af (Ctrl+C), dan gaat het
-bij de volgende keer verder waar het gebleven was.
+The script saves after every batch. If you stop it (Ctrl+C), it continues
+where it left off the next time.
 
-Geen extra packages nodig: alleen de standaardbibliotheek.
+No extra packages needed: standard library only.
 """
 
 import argparse
@@ -26,9 +26,7 @@ from pathlib import Path
 
 import hymt
 import llm
-
-MAX_CHARS_PER_LINE = 42  # gangbare norm voor ondertitels
-MAX_LINES = 2
+from checks import MAX_LINES, layout_problems
 
 SYSTEM_PROMPT = """You are a professional film subtitle translator. You translate Chinese subtitles into natural, idiomatic Dutch (Netherlands).
 
@@ -71,19 +69,6 @@ def build_user_message(batch, before, after, bible):
     return "\n\n".join(parts)
 
 
-# ---------------------------------------------------------------- controle
-
-def layout_problems(nl):
-    lines = nl.split("\n")
-    probs = []
-    if len(lines) > MAX_LINES:
-        probs.append(f"{len(lines)} regels")
-    long = [l for l in lines if len(l) > MAX_CHARS_PER_LINE]
-    if long:
-        probs.append(f"regel van {max(len(l) for l in long)} tekens")
-    return probs
-
-
 # ---------------------------------------------------------------- srt
 
 def to_srt(rows):
@@ -93,65 +78,73 @@ def to_srt(rows):
     return "\n".join(out)
 
 
+def find_terms(bible_path, aligned_path):
+    """Film-specific term list: <film>.terms.txt (older name: <film>.termen.txt)."""
+    base = str(bible_path or aligned_path).replace(".bible.md", "").replace(".aligned.json", "")
+    for suffix in (".terms.txt", ".termen.txt"):
+        candidate = Path(base + suffix)
+        if candidate.exists():
+            return candidate
+    return None
+
+
 # ---------------------------------------------------------------- main
 
 def main():
-    p = argparse.ArgumentParser(description="Vertaal ondertitels met een lokaal model.")
-    p.add_argument("aligned", type=Path, help="uitvoer van align.py (.json)")
-    p.add_argument("--bible", type=Path, help="film bible (.md) met achtergrond en namen")
+    p = argparse.ArgumentParser(description="Translate subtitles with a local model.")
+    p.add_argument("aligned", type=Path, help="output of align.py (.json)")
+    p.add_argument("--bible", type=Path, help="film bible (.md) with background and names")
     p.add_argument("--engine", choices=["qwen", "hymt"], default="qwen",
-                   help="qwen (algemeen model, JSON) of hymt (Tencent Hy-MT2 vertaalmodel)")
-    p.add_argument("--batch", type=int, help="regels per verzoek (standaard: qwen 30, hymt 20)")
-    p.add_argument("--context", type=int, default=5, help="regels context ervoor/erna (standaard 5)")
-    p.add_argument("--temp", type=float, help="temperature (standaard: qwen 0.4, hymt 0.7)")
-    p.add_argument("--alleen", type=int, help="vertaal alleen de eerste N regels (om te testen)")
-    p.add_argument("--spoilervrij", action="store_true",
-                   help="toon geen ondertiteltekst in het venster, alleen voortgang")
-    p.add_argument("--opnieuw", action="store_true", help="begin opnieuw (oude vertaling overschrijven)")
-    p.add_argument("--server", default=llm.SERVER, help=f"llama-server URL (standaard {llm.SERVER})")
+                   help="qwen (general model, JSON) or hymt (Tencent Hy-MT2 translation model)")
+    p.add_argument("--batch", type=int, help="lines per request (default: qwen 30, hymt 20)")
+    p.add_argument("--context", type=int, default=5, help="lines of context before/after (default 5)")
+    p.add_argument("--temp", type=float, help="temperature (default: qwen 0.4, hymt 0.7)")
+    p.add_argument("--limit", type=int, help="only translate the first N lines (for testing)")
+    p.add_argument("--spoiler-free", action="store_true",
+                   help="don't show any subtitle text, only progress")
+    p.add_argument("--restart", action="store_true", help="start over (overwrite the old translation)")
+    p.add_argument("--server", default=llm.SERVER, help=f"llama-server URL (default {llm.SERVER})")
     args = p.parse_args()
     llm.set_server(args.server)
     if args.batch is None:
         args.batch = 20 if args.engine == "hymt" else 30
-    print(f"Motor: {args.engine}, {args.batch} regels per verzoek")
+    print(f"Engine: {args.engine}, {args.batch} lines per request")
 
     out_json = args.aligned.with_suffix(".nl.json")
     out_srt = args.aligned.with_suffix(".nl.srt")
 
-    # verder gaan waar we gebleven waren?
-    if out_json.exists() and not args.opnieuw:
-        rows = json.loads(out_json.read_text(encoding="utf-8"))
-        print(f"Verder met {out_json.name} ({sum(1 for r in rows if r.get('nl'))} al vertaald)")
+    # continue where we left off?
+    if out_json.exists() and not args.restart:
+        rows = llm.load_rows(out_json)
+        print(f"Continuing with {out_json.name} ({sum(1 for r in rows if r.get('nl'))} already translated)")
     else:
-        rows = json.loads(args.aligned.read_text(encoding="utf-8"))
+        rows = llm.load_rows(args.aligned)
 
     if not args.bible:
         args.bible = llm.find_bible(args.aligned)
     bible = args.bible.read_text(encoding="utf-8") if args.bible else ""
     if not bible:
-        print("Geen film bible gevonden (vertaalt zonder achtergrondinfo)")
-    if bible and not args.spoilervrij:
-        print(f"Film bible geladen: {args.bible.name} ({len(bible)} tekens)")
+        print("No film bible found (translating without background info)")
+    if bible and not args.spoiler_free:
+        print(f"Film bible loaded: {args.bible.name} ({len(bible)} chars)")
     elif bible:
-        print(f"Film bible geladen: {args.bible.name} (inhoud verborgen: spoilervrij)")
+        print(f"Film bible loaded: {args.bible.name} (contents hidden: spoiler-free)")
 
-    terms_path = Path(str(args.bible or args.aligned).replace(".bible.md", "").replace(".aligned.json", "") + ".termen.txt") \
-        if (args.bible or args.aligned) else None
-    general = hymt.load_terms(Path(__file__).parent / "termen" / "algemeen.txt")
-    terms = hymt.load_terms(terms_path) + general
+    general = hymt.load_terms(Path(__file__).parent / "terms" / "general.txt")
+    terms = hymt.load_terms(find_terms(args.bible, args.aligned)) + general
     if terms:
-        print(f"Termen: {len(terms) - len(general)} voor deze film, {len(general)} algemeen")
+        print(f"Terms: {len(terms) - len(general)} for this film, {len(general)} general")
 
-    limit = min(args.alleen or len(rows), len(rows))
+    limit = min(args.limit or len(rows), len(rows))
     todo = [i for i in range(limit) if not rows[i].get("nl")]
     if not todo:
-        print("Alles is al vertaald.")
+        print("Everything is already translated.")
     start_time = time.time()
     done = 0
 
     i = 0
     while i < len(todo):
-        # batch = aaneengesloten stuk nog-niet-vertaalde regels
+        # batch = consecutive run of untranslated lines
         idx = [todo[i]]
         while len(idx) < args.batch and i + len(idx) < len(todo) and todo[i + len(idx)] == idx[-1] + 1:
             idx.append(todo[i + len(idx)])
@@ -176,49 +169,48 @@ def main():
                     result = llm.parse_lines(raw, [x["id"] for x in batch])
                 break
             except OSError as e:
-                sys.exit(f"\nKan llama-server niet bereiken op {llm.SERVER}: {e}\n"
-                         f"Draait scripts\\start-server.bat?")
+                sys.exit(f"\nCan't reach llama-server at {llm.SERVER}: {e}\n"
+                         f"Is scripts\\start-server.bat running?")
             except (ValueError, KeyError, json.JSONDecodeError) as e:
-                print(f"  poging {attempt} mislukt: {e}")
+                print(f"  attempt {attempt} failed: {e}")
         if result is None:
-            print(f"  regels {batch[0]['id']}-{batch[-1]['id']} overgeslagen na 3 pogingen")
+            print(f"  lines {batch[0]['id']}-{batch[-1]['id']} skipped after 3 attempts")
             i += len(idx)
             continue
 
         for r in batch:
             r["nl"] = result[r["id"]]
-            probs = layout_problems(r["nl"])
-            r["opmaak"] = probs  # voor de review-weergave later
+            r["layout"] = layout_problems(r["nl"])  # for the review view later
         done += len(batch)
 
         secs = time.time() - t0
-        print(f"[{done}/{len(todo)}] regels {batch[0]['id']}-{batch[-1]['id']} in {secs:.0f}s")
-        if not args.spoilervrij:
+        print(f"[{done}/{len(todo)}] lines {batch[0]['id']}-{batch[-1]['id']} in {secs:.0f}s")
+        if not args.spoiler_free:
             for r in batch:
-                flag = f"   <- {', '.join(r['opmaak'])}" if r["opmaak"] else ""
+                flag = f"   <- {', '.join(r['layout'])}" if r["layout"] else ""
                 print(f"   {r['id']:>4}  {r['nl'].replace(chr(10), ' / ')}{flag}")
 
-        # tussentijds opslaan
-        out_json.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        # save in between
+        llm.save_rows(out_json, rows)
         i += len(idx)
 
     if args.engine == "hymt":
-        if not args.spoilervrij:
-            print("\nje/u-reparatie:")
+        if not args.spoiler_free:
+            print("\nje/u repair:")
         n = hymt.fix_formality(rows[:limit], bible, terms, temperature=args.temp,
-                               log=None if args.spoilervrij else print)
+                               log=None if args.spoiler_free else print)
         if n:
-            print(f"je/u: {n} regels opnieuw vertaald met 'u'")
+            print(f"je/u: {n} lines translated again with 'u'")
             for r in rows[:limit]:
-                r["opmaak"] = layout_problems(r["nl"]) if r.get("nl") else []
-            out_json.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+                r["layout"] = layout_problems(r["nl"]) if r.get("nl") else []
+            llm.save_rows(out_json, rows)
 
-    out_srt.write_text(to_srt(rows[:limit] if args.alleen else rows), encoding="utf-8")
-    probs = sum(1 for r in rows if r.get("opmaak"))
+    out_srt.write_text(to_srt(rows[:limit] if args.limit else rows), encoding="utf-8")
+    probs = sum(1 for r in rows if r.get("layout"))
     total = time.time() - start_time
-    print(f"\nKlaar in {total/60:.1f} min -> {out_srt.name}")
+    print(f"\nDone in {total/60:.1f} min -> {out_srt.name}")
     if probs:
-        print(f"  {probs} regels te lang of meer dan {MAX_LINES} regels (staan gemarkeerd in {out_json.name})")
+        print(f"  {probs} lines too long or more than {MAX_LINES} lines (marked in {out_json.name})")
 
 
 if __name__ == "__main__":

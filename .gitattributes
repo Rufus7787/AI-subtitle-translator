@@ -1,2 +1,2 @@
-# Windows-batchbestanden altijd met CRLF, anders kan cmd.exe ze verkeerd lezen
+# Windows batch files always with CRLF, otherwise cmd.exe may misread them
 *.bat text eol=crlf
