@@ -177,3 +177,15 @@ def parse_review(raw, expected_ids):
         reden = (it.get("reden") or "").strip() or "onzeker"
         out[it["id"]] = (nl, reden if it.get("twijfel") else None)
     return out
+
+
+def find_bible(path):
+    """Zoek automatisch <film>.bible.md naast film.aligned(.nl).json."""
+    from pathlib import Path
+    path = Path(path)
+    name = path.name
+    for suffix in (".aligned.nl.json", ".aligned.json", ".nl.json", ".json"):
+        if name.endswith(suffix):
+            candidate = path.with_name(name[: -len(suffix)] + ".bible.md")
+            return candidate if candidate.exists() else None
+    return None

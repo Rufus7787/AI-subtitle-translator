@@ -119,11 +119,15 @@ def main():
     else:
         rows = json.loads(args.aligned.read_text(encoding="utf-8"))
 
+    if not args.bible:
+        args.bible = llm.find_bible(args.aligned)
     bible = args.bible.read_text(encoding="utf-8") if args.bible else ""
+    if not bible:
+        print("Geen film bible gevonden (vertaalt zonder achtergrondinfo)")
     if bible and not args.spoilervrij:
-        print(f"Film bible geladen ({len(bible)} tekens)")
+        print(f"Film bible geladen: {args.bible.name} ({len(bible)} tekens)")
     elif bible:
-        print("Film bible geladen (inhoud verborgen: spoilervrij)")
+        print(f"Film bible geladen: {args.bible.name} (inhoud verborgen: spoilervrij)")
 
     limit = min(args.alleen or len(rows), len(rows))
     todo = [i for i in range(limit) if not rows[i].get("nl")]

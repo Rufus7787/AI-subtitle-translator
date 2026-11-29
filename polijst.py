@@ -67,7 +67,10 @@ def main():
         args.batch = 8 if args.denk else 30
 
     rows = json.loads(args.nljson.read_text(encoding="utf-8"))
+    if not args.bible:
+        args.bible = llm.find_bible(args.nljson)
     notes = strip_names_section(args.bible.read_text(encoding="utf-8")) if args.bible else ""
+    print(f"Film bible: {args.bible.name}" if args.bible else "Geen film bible gevonden")
 
     todo = [i for i, r in enumerate(rows)
             if r.get("nl") and (args.opnieuw or not r.get("gepolijst"))]
