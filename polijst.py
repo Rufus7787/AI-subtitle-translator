@@ -56,8 +56,8 @@ def main():
     p.add_argument("--bible", type=Path, help="film bible (.md)")
     p.add_argument("--batch", type=int, help="regels per verzoek (standaard 30, met --denk 8)")
     p.add_argument("--temp", type=float, default=0.3)
-    p.add_argument("--denk", action="store_true",
-                   help="laat Qwen eerst nadenken (trager, mogelijk preciezer)")
+    p.add_argument("--denk", nargs="?", const="low", choices=["low", "medium", "xhigh"],
+                   help="laat Qwen eerst nadenken: low (standaard), medium of xhigh")
     p.add_argument("--spoilervrij", action="store_true")
     p.add_argument("--opnieuw", action="store_true", help="ook al gepolijste regels opnieuw doen")
     p.add_argument("--server", default=llm.SERVER)
@@ -65,6 +65,8 @@ def main():
     llm.set_server(args.server)
     if args.batch is None:
         args.batch = 8 if args.denk else 30
+    if args.denk:
+        print(f"Nadenken: {args.denk}, {args.batch} regels per keer")
 
     rows = json.loads(args.nljson.read_text(encoding="utf-8"))
     if not args.bible:

@@ -19,7 +19,8 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
     Met `schema` (een JSON-schema) dwingt llama-server af dat het antwoord
     precies die JSON-vorm heeft.
 
-    `think=True` zet Qwens "thinking" aan voor dit verzoek. Het schema wordt
+    `think` = False (niet nadenken), of een niveau: "low", "medium", "xhigh"
+    (Qwen3.8; xhigh is de standaard van het model maar vaak te zwaar). Het schema wordt
     dan niet afgedwongen (dat botst met het denkblok); gebruik extract_json()
     om de JSON uit het antwoord te halen.
     """
@@ -34,7 +35,10 @@ def chat(messages, temperature=0.4, schema=None, timeout=1800, think=False):
         # Qwen-aanbeveling voor denk-modus; lage temperature geeft herhalingslussen
         body.update(temperature=max(temperature, 0.6), top_p=0.95, top_k=20,
                     min_p=0.0, presence_penalty=1.0)
-    body["chat_template_kwargs"] = {"enable_thinking": bool(think)}
+    kwargs = {"enable_thinking": bool(think)}
+    if think:
+        kwargs["reasoning_effort"] = think if isinstance(think, str) else "low"
+    body["chat_template_kwargs"] = kwargs
     if schema and not think:
         body["response_format"] = {
             "type": "json_schema",
