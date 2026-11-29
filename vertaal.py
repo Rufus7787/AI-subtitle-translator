@@ -203,7 +203,10 @@ def main():
         i += len(idx)
 
     if args.engine == "hymt":
-        n = hymt.fix_formality(rows[:limit], bible, terms, temperature=args.temp)
+        if not args.spoilervrij:
+            print("\nje/u-reparatie:")
+        n = hymt.fix_formality(rows[:limit], bible, terms, temperature=args.temp,
+                               log=None if args.spoilervrij else print)
         if n:
             print(f"je/u: {n} regels opnieuw vertaald met 'u'")
             for r in rows[:limit]:

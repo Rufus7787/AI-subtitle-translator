@@ -154,6 +154,8 @@ def fix_formality(rows, bible="", terms=(), window=3, log=print, temperature=Non
         new = _finish(r, llm.chat([{"role": "user", "content": prompt}], sampling=sampling).replace(SEP, " "))
         if new and new != r["nl"]:
             r.setdefault("nl_ruw", r["nl"])
+            if log:
+                log(f"   {rid:>4}  {r['nl'].replace(chr(10), ' / ')}\n     ->  {new.replace(chr(10), ' / ')}")
             r["nl"] = new
             fixed += 1
     return fixed
