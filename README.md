@@ -102,6 +102,17 @@ Afterwards you get a list of lines to check yourself (next to the English):
 - **je/u**: a possible switch between "je" and "u" (checked in code, `checks.py`)
 - **layout**: more than 2 lines or longer than 42 characters
 
+### Reading speed: adjust timing
+
+```
+python timing.py films\chungking.aligned.nl.json
+```
+
+The timecodes come from the Chinese subtitles. Chinese is compact, so those are
+often on screen only briefly. This extends each subtitle until it is readable
+(17 characters per second), up to just before the next one. Anything still too
+fast after that needs shorter text.
+
 ### Checks only (no AI)
 
 ```
